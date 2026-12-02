@@ -62,20 +62,22 @@ def validate_schema(df: pd.DataFrame) -> None:
 
 
 def _optimize(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    df["timestamp"] = pd.to_datetime(
-        df["Date"].astype(str) + " " + df["Time"].astype(str), errors="coerce"
-    )
+    # Date y Time llegan como categorías (pocos valores únicos). Se convierten
+    # solo los valores únicos y luego se expanden por código: así no se crean
+    # millones de cadenas de texto en memoria.
+    date_vals = pd.to_datetime(df["Date"].cat.categories, errors="coerce")
+    time_vals = pd.to_timedelta(df["Time"].cat.categories.astype(str), errors="coerce")
+    dates = date_vals.take(df["Date"].cat.codes.to_numpy())
+    times = time_vals.take(df["Time"].cat.codes.to_numpy())
+    df["timestamp"] = dates + times
     n_bad = df["timestamp"].isna().sum()
     if n_bad:
         print(f"Aviso: {n_bad:,} filas con fecha/hora no interpretable")
-    for c in CATEGORICAL:
-        df[c] = df[c].astype("category")
-    df["Amount"] = pd.to_numeric(df["Amount"], downcast="float")
+    df = df.drop(columns=["Date", "Time"])
     df[TARGET] = df[TARGET].astype("int8")
     df["Sender_account"] = pd.to_numeric(df["Sender_account"], downcast="integer")
     df["Receiver_account"] = pd.to_numeric(df["Receiver_account"], downcast="integer")
-    return df.drop(columns=["Date", "Time"]).sort_values("timestamp").reset_index(drop=True)
+    return df.sort_values("timestamp", kind="stable").reset_index(drop=True)
 
 
 def load(csv_path: Path = RAW_CSV, parquet_path: Path = PARQUET, refresh: bool = False) -> pd.DataFrame:
@@ -87,7 +89,19 @@ def load(csv_path: Path = RAW_CSV, parquet_path: Path = PARQUET, refresh: bool =
             f"No encuentro {csv_path}. Descarga SAML-D desde Kaggle y colócalo ahí "
             "(ver README, sección 'Datos')."
         )
-    df = pd.read_csv(csv_path)
+    header = pd.read_csv(csv_path, nrows=0).columns
+    missing = [c for c in EXPECTED_COLUMNS if c not in header]
+    if missing:
+        raise ValueError(
+            f"Faltan columnas: {missing}. Columnas encontradas: {list(header)}. "
+            "Ajusta EXPECTED_COLUMNS en src/data.py."
+        )
+    # Tipos definidos al leer: las columnas de texto entran directo como
+    # categorías y los números en el tamaño mínimo. Reduce mucho la memoria.
+    dtypes = {c: "category" for c in CATEGORICAL + ["Date", "Time"]}
+    dtypes.update({"Amount": "float64", TARGET: "int8",
+                   "Sender_account": "int64", "Receiver_account": "int64"})
+    df = pd.read_csv(csv_path, dtype=dtypes)
     validate_schema(df)
     df = _optimize(df)
     parquet_path.parent.mkdir(parents=True, exist_ok=True)
@@ -98,13 +112,18 @@ def load(csv_path: Path = RAW_CSV, parquet_path: Path = PARQUET, refresh: bool =
 def add_basic_flags(df: pd.DataFrame) -> pd.DataFrame:
     """Indicadores a nivel de transacción, sin mirar otras filas (sin riesgo de fuga)."""
     df = df.copy()
-    df["cross_border"] = (
-        df["Sender_bank_location"].astype(str) != df["Receiver_bank_location"].astype(str)
-    ).astype("int8")
-    df["currency_mismatch"] = (
-        df["Payment_currency"].astype(str) != df["Received_currency"].astype(str)
-    ).astype("int8")
+    df["cross_border"] = _differs(df["Sender_bank_location"], df["Receiver_bank_location"])
+    df["currency_mismatch"] = _differs(df["Payment_currency"], df["Received_currency"])
     df["hour"] = df["timestamp"].dt.hour.astype("int8")
     df["weekday"] = df["timestamp"].dt.dayofweek.astype("int8")
-    df["month"] = df["timestamp"].dt.to_period("M").astype(str)
+    month = df["timestamp"].dt.to_period("M").astype("category")
+    df["month"] = month.cat.rename_categories(month.cat.categories.astype(str))
     return df
+
+
+def _differs(a: pd.Series, b: pd.Series) -> pd.Series:
+    """Compara dos columnas categóricas por código, sin convertirlas a texto."""
+    cats = a.cat.categories.union(b.cat.categories)
+    a2 = a.cat.set_categories(cats).cat.codes
+    b2 = b.cat.set_categories(cats).cat.codes
+    return (a2 != b2).astype("int8")
