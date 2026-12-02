@@ -46,14 +46,14 @@ def _win(col: str, period: str, key: str) -> pl.Expr:
 
 def build_features(df_pd: pd.DataFrame) -> pd.DataFrame:
     """Recibe el DataFrame de src.data.load() y devuelve las variables nuevas,
-    alineadas fila a fila con la entrada."""
+    alineadas fila a fila con la entrada. (Para el dataset completo conviene
+    build_from_parquet, que usa mucha menos memoria.)"""
     snd_loc = df_pd["Sender_bank_location"]
     rcv_loc = df_pd["Receiver_bank_location"]
     cats = snd_loc.cat.categories.union(rcv_loc.cat.categories)
     cross = (snd_loc.cat.set_categories(cats).cat.codes.to_numpy()
              != rcv_loc.cat.set_categories(cats).cat.codes.to_numpy())
-
-    lf = pl.DataFrame({
+    base = pl.DataFrame({
         "row_id": np.arange(len(df_pd), dtype=np.int32),
         "timestamp": df_pd["timestamp"].to_numpy(),
         "s": df_pd["Sender_account"].to_numpy(),
@@ -62,13 +62,45 @@ def build_features(df_pd: pd.DataFrame) -> pd.DataFrame:
         "one": np.ones(len(df_pd), dtype=np.int32),
         "cash": df_pd["Payment_type"].astype(str).isin(CASH_TYPES).to_numpy().astype(np.int32),
         "cross": cross.astype(np.int32),
-    }).lazy()
+    })
     del cross
+    res = _compute(base).to_pandas()
+    res.index = df_pd.index
+    return res
+
+
+def build_from_parquet(src: Path, dst: Path = FEATURES) -> None:
+    """Lee el Parquet de src.data directamente con polars (sin pandas), calcula
+    las variables y las guarda en dst, en el mismo orden de filas."""
+    base = (pl.scan_parquet(src)
+            .select(
+                pl.int_range(pl.len(), dtype=pl.Int32).alias("row_id"),
+                "timestamp",
+                pl.col("Sender_account").alias("s"),
+                pl.col("Receiver_account").alias("r"),
+                pl.col("Amount").cast(pl.Float32).alias("amt"),
+                pl.lit(1, dtype=pl.Int32).alias("one"),
+                pl.col("Payment_type").cast(pl.Utf8).is_in(CASH_TYPES).cast(pl.Int32).alias("cash"),
+                (pl.col("Sender_bank_location").cast(pl.Utf8)
+                 != pl.col("Receiver_bank_location").cast(pl.Utf8)).cast(pl.Int32).alias("cross"),
+            ).collect())
+    out = _compute(base)
+    del base
+    gc.collect()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    out.write_parquet(dst)
+
+
+def _compute(base: pl.DataFrame) -> pl.DataFrame:
+    """Calcula las variables. Devuelve una fila por transacción, en orden de row_id."""
+    lf = base.lazy()
 
     # Primera aparición de cada par (para "nuevos" destinatarios / emisores)
-    lf = lf.sort(["timestamp", "row_id"]).with_columns(
+    base = lf.sort(["timestamp", "row_id"]).with_columns(
         (pl.int_range(pl.len()).over(["s", "r"]) == 0).cast(pl.Int32).alias("new_pair"),
-    )
+    ).collect()
+    lf = base.lazy()
+    del base
 
     sender = (lf.sort(["s", "timestamp", "row_id"]).select(
         "row_id",
@@ -109,6 +141,4 @@ def build_features(df_pd: pd.DataFrame) -> pd.DataFrame:
            ).select(ALL_FEATURES))
     del sender, receiver, amount
     gc.collect()
-    res = out.to_pandas()
-    res.index = df_pd.index
-    return res
+    return out

@@ -21,6 +21,7 @@ Para probar el código sin descargar nada: `python tests/make_sample.py` genera 
 ```
 src/data.py                 carga, validación de esquema, caché en Parquet, indicadores básicos
 src/features.py             variables por cuenta con ventanas pasadas de 7 y 30 días (polars)
+src/build_features.py       calcula las variables en un proceso aparte: python -m src.build_features
 src/baseline.py             matriz de riesgo GAFI, métricas, sensibilidad a los pesos
 notebooks/01_exploracion    desbalance, señales por categoría, montos, tiempo, tipologías, cuentas
 notebooks/02_variables_y_linea_base  variables por cuenta, matriz GAFI, sensibilidad a los pesos
