@@ -3,13 +3,18 @@
 Regla anti-fuga: para cada transacción, las ventanas miran hacia atrás y
 excluyen la propia transacción (closed="left"). Nada del futuro entra.
 
-Se usa polars porque calcula ventanas móviles por cuenta sobre 9,5 millones
-de filas con mucha menos memoria y tiempo que pandas.
+Eficiencia: se usan las funciones de ventana optimizadas de polars
+(rolling_sum_by), que recorren cada cuenta una sola vez. "Destinatarios nuevos
+en 30 días" se calcula marcando la primera vez que aparece cada par
+emisor-receptor y sumando esas marcas en la ventana, en lugar de contar
+distintos en cada ventana (que es lento en cuentas con miles de operaciones).
 """
 from __future__ import annotations
 
+import gc
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import polars as pl
 
@@ -18,82 +23,92 @@ FEATURES = ROOT / "data" / "processed" / "features.parquet"
 
 CASH_TYPES = ["Cash Deposit", "Cash Withdrawal"]
 
-# Variables que produce este módulo (las usa el cuaderno 03)
-SENDER_FEATURES = [
-    "s_n_tx_7d", "s_n_tx_30d", "s_amt_sum_30d", "s_amt_mean_30d",
-    "s_n_receivers_30d", "s_cash_share_30d", "s_cross_share_30d",
-    "s_days_since_first", "amt_vs_profile",
+ALL_FEATURES = [
+    "s_n_tx_7d",            # transacciones previas de la cuenta emisora, 7 días
+    "s_n_tx_30d",           # ídem, 30 días
+    "s_amt_sum_30d",        # monto enviado en 30 días previos
+    "s_amt_mean_30d",       # monto promedio en 30 días previos
+    "s_new_receivers_30d",  # destinatarios nuevos en 30 días previos
+    "s_n_receivers_total",  # destinatarios distintos desde que aparece la cuenta
+    "s_cash_share_30d",     # proporción de operaciones en efectivo, 30 días previos
+    "s_cross_share_30d",    # proporción transfronteriza, 30 días previos
+    "s_days_since_first",   # días desde la primera operación de la cuenta (proxy de cliente nuevo)
+    "r_n_tx_7d",            # operaciones previas recibidas por la cuenta receptora, 7 días
+    "r_new_senders_30d",    # emisores nuevos hacia la cuenta receptora, 30 días previos
+    "amt_vs_profile",       # monto actual / promedio propio de 30 días (perfil transaccional)
 ]
-RECEIVER_FEATURES = ["r_n_tx_7d", "r_n_senders_30d"]
 
 
-def _rolling_by(df: pl.DataFrame, key: str, aggs: list[pl.Expr]) -> pl.DataFrame:
-    """Ventanas pasadas por cuenta. Devuelve las agregaciones en el orden de row_id."""
-    d = df.sort([key, "timestamp", "row_id"])
-    out = []
-    for period, exprs in _group_by_period(aggs):
-        r = d.rolling(index_column="timestamp", period=period, group_by=key,
-                      closed="left").agg(exprs)
-        out.append(r.drop([key, "timestamp"]))
-    res = pl.concat([d.select("row_id")] + out, how="horizontal")
-    return res.sort("row_id")
-
-
-def _group_by_period(aggs):
-    groups: dict[str, list[pl.Expr]] = {}
-    for period, expr in aggs:
-        groups.setdefault(period, []).append(expr)
-    return groups.items()
+def _win(col: str, period: str, key: str) -> pl.Expr:
+    return (pl.col(col).rolling_sum_by("timestamp", window_size=period, closed="left")
+            .over(key))
 
 
 def build_features(df_pd: pd.DataFrame) -> pd.DataFrame:
     """Recibe el DataFrame de src.data.load() y devuelve las variables nuevas,
     alineadas fila a fila con la entrada."""
-    df = pl.from_pandas(
-        df_pd[["timestamp", "Sender_account", "Receiver_account", "Amount",
-               "Payment_type", "Sender_bank_location", "Receiver_bank_location"]]
-        .assign(row_id=range(len(df_pd)))
-    ).with_columns(
-        pl.col("Payment_type").cast(pl.Utf8).is_in(CASH_TYPES).cast(pl.Int8).alias("is_cash"),
-        (pl.col("Sender_bank_location").cast(pl.Utf8)
-         != pl.col("Receiver_bank_location").cast(pl.Utf8)).cast(pl.Int8).alias("is_cross"),
+    snd_loc = df_pd["Sender_bank_location"]
+    rcv_loc = df_pd["Receiver_bank_location"]
+    cats = snd_loc.cat.categories.union(rcv_loc.cat.categories)
+    cross = (snd_loc.cat.set_categories(cats).cat.codes.to_numpy()
+             != rcv_loc.cat.set_categories(cats).cat.codes.to_numpy())
+
+    lf = pl.DataFrame({
+        "row_id": np.arange(len(df_pd), dtype=np.int32),
+        "timestamp": df_pd["timestamp"].to_numpy(),
+        "s": df_pd["Sender_account"].to_numpy(),
+        "r": df_pd["Receiver_account"].to_numpy(),
+        "amt": df_pd["Amount"].to_numpy().astype(np.float32),
+        "one": np.ones(len(df_pd), dtype=np.int32),
+        "cash": df_pd["Payment_type"].astype(str).isin(CASH_TYPES).to_numpy().astype(np.int32),
+        "cross": cross.astype(np.int32),
+    }).lazy()
+    del cross
+
+    # Primera aparición de cada par (para "nuevos" destinatarios / emisores)
+    lf = lf.sort(["timestamp", "row_id"]).with_columns(
+        (pl.int_range(pl.len()).over(["s", "r"]) == 0).cast(pl.Int32).alias("new_pair"),
     )
 
-    sender = _rolling_by(df, "Sender_account", [
-        ("7d", pl.len().alias("s_n_tx_7d")),
-        ("30d", pl.len().alias("s_n_tx_30d")),
-        ("30d", pl.col("Amount").sum().alias("s_amt_sum_30d")),
-        ("30d", pl.col("Amount").mean().alias("s_amt_mean_30d")),
-        ("30d", pl.col("Receiver_account").n_unique().alias("s_n_receivers_30d")),
-        ("30d", pl.col("is_cash").mean().alias("s_cash_share_30d")),
-        ("30d", pl.col("is_cross").mean().alias("s_cross_share_30d")),
-    ])
-    receiver = _rolling_by(df, "Receiver_account", [
-        ("7d", pl.len().alias("r_n_tx_7d")),
-        ("30d", pl.col("Sender_account").n_unique().alias("r_n_senders_30d")),
-    ])
-
-    # Antigüedad de la cuenta emisora dentro del dataset (proxy de "cliente nuevo")
-    first_seen = df.select(
+    sender = (lf.sort(["s", "timestamp", "row_id"]).select(
         "row_id",
-        ((pl.col("timestamp") - pl.col("timestamp").min().over("Sender_account"))
-         .dt.total_seconds() / 86_400).cast(pl.Float32).alias("s_days_since_first"),
-    ).sort("row_id")
+        _win("one", "7d", "s").alias("s_n_tx_7d"),
+        _win("one", "30d", "s").alias("s_n_tx_30d"),
+        _win("amt", "30d", "s").alias("s_amt_sum_30d"),
+        _win("cash", "30d", "s").alias("_cash30"),
+        _win("cross", "30d", "s").alias("_cross30"),
+        _win("new_pair", "30d", "s").alias("s_new_receivers_30d"),
+        # acumulado de pares nuevos ANTES de esta fila
+        (pl.col("new_pair").cum_sum().over("s") - pl.col("new_pair")).alias("s_n_receivers_total"),
+        ((pl.col("timestamp") - pl.col("timestamp").min().over("s")).dt.total_seconds()
+         / 86_400).cast(pl.Float32).alias("s_days_since_first"),
+    ).collect())
 
-    out = (sender.join(receiver, on="row_id").join(first_seen, on="row_id").sort("row_id"))
-    out = out.with_columns(
-        # Desvío respecto del perfil propio: monto actual / promedio de sus 30 días previos
-        (pl.Series(df_pd["Amount"].to_numpy()) / pl.col("s_amt_mean_30d")).alias("amt_vs_profile"),
-        # Sin historia previa = 0 transacciones (no nulo)
-        pl.col(["s_n_tx_7d", "s_n_tx_30d", "s_n_receivers_30d",
-                "r_n_tx_7d", "r_n_senders_30d"]).fill_null(0),
-        pl.col("s_amt_sum_30d").fill_null(0.0),
-    )
-    res = out.drop("row_id").to_pandas()
-    for c in res.columns:
-        if res[c].dtype == "float64":
-            res[c] = res[c].astype("float32")
-        elif res[c].dtype in ("int64", "uint32", "uint64", "int32"):
-            res[c] = res[c].astype("int32")
+    receiver = (lf.sort(["r", "timestamp", "row_id"]).select(
+        "row_id",
+        _win("one", "7d", "r").alias("r_n_tx_7d"),
+        _win("new_pair", "30d", "r").alias("r_new_senders_30d"),
+    ).collect())
+
+    amount = lf.select("row_id", "amt").collect()
+    del lf
+    gc.collect()
+
+    n30 = pl.col("s_n_tx_30d")
+    out = (sender.join(receiver, on="row_id").join(amount, on="row_id").sort("row_id")
+           .with_columns(
+               pl.col(["s_n_tx_7d", "s_n_tx_30d", "s_new_receivers_30d", "s_n_receivers_total",
+                       "r_n_tx_7d", "r_new_senders_30d"]).fill_null(0).cast(pl.Int32),
+               pl.col("s_amt_sum_30d").fill_null(0).cast(pl.Float32),
+           ).with_columns(
+               pl.when(n30 > 0).then(pl.col("s_amt_sum_30d") / n30).cast(pl.Float32).alias("s_amt_mean_30d"),
+               pl.when(n30 > 0).then(pl.col("_cash30") / n30).cast(pl.Float32).alias("s_cash_share_30d"),
+               pl.when(n30 > 0).then(pl.col("_cross30") / n30).cast(pl.Float32).alias("s_cross_share_30d"),
+           ).with_columns(
+               (pl.col("amt") / pl.col("s_amt_mean_30d")).cast(pl.Float32).alias("amt_vs_profile"),
+           ).select(ALL_FEATURES))
+    del sender, receiver, amount
+    gc.collect()
+    res = out.to_pandas()
     res.index = df_pd.index
     return res
