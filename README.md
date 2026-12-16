@@ -25,7 +25,8 @@ src/build_features.py       calcula las variables en un proceso aparte: python -
 src/baseline.py             matriz de riesgo GAFI, métricas, sensibilidad a los pesos
 notebooks/01_exploracion    desbalance, señales por categoría, montos, tiempo, tipologías, cuentas
 notebooks/02_variables_y_linea_base  variables por cuenta, matriz GAFI, sensibilidad a los pesos
-notebooks/03_modelos        (pendiente) XGBoost vs. matriz, validación y prueba
+src/model.py                matriz de entrada y entrenamiento de XGBoost
+notebooks/03_xgboost_vs_matriz  XGBoost vs. matriz con el mismo presupuesto de alertas, validación y prueba
 notebooks/04_explicabilidad (pendiente) SHAP global y ficha explicada por alerta
 reports/figures/            gráficos generados
 tests/make_sample.py        muestra sintética para pruebas

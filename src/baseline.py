@@ -78,21 +78,46 @@ def pr_auc(y, score) -> float:
     return float(average_precision_score(y, score))
 
 
-def recall_at_budget(y, score, day, k: int = 100, seed: int = 0) -> float:
-    """Exhaustividad si el equipo revisa solo las k alertas de mayor puntaje por día.
-    Los empates se rompen al azar (semilla fija): una matriz con pocos valores
-    posibles genera muchos empates, y ese es justamente uno de sus límites."""
-    y = np.asarray(y)
-    rng = np.random.default_rng(seed)
-    noise = rng.random(len(y))
+def select_top_k(score, day, k: int = 100, seed: int = 0) -> np.ndarray:
+    """Máscara de las k transacciones de mayor puntaje de cada día (las alertas
+    que el equipo alcanzaría a revisar). Los empates se rompen al azar con
+    semilla fija: una matriz con pocos valores posibles genera muchos empates,
+    y ese es justamente uno de sus límites."""
+    n = len(score)
+    noise = np.random.default_rng(seed).random(n)
     day_codes = pd.factorize(np.asarray(day))[0]
     order = np.lexsort((noise, -np.asarray(score, dtype="float64"), day_codes))
     d_sorted = day_codes[order]
     starts = np.r_[0, np.flatnonzero(np.diff(d_sorted)) + 1]
-    rank = np.arange(len(order)) - np.repeat(starts, np.diff(np.r_[starts, len(order)]))
-    selected = order[rank < k]
+    rank = np.arange(n) - np.repeat(starts, np.diff(np.r_[starts, n]))
+    mask = np.zeros(n, dtype=bool)
+    mask[order[rank < k]] = True
+    return mask
+
+
+def recall_at_budget(y, score, day, k: int = 100, seed: int = 0) -> float:
+    """Exhaustividad si el equipo revisa solo las k alertas de mayor puntaje por día."""
+    y = np.asarray(y)
     total = y.sum()
-    return float(y[selected].sum() / total) if total else float("nan")
+    sel = select_top_k(score, day, k, seed)
+    return float(y[sel].sum() / total) if total else float("nan")
+
+
+def alert_stats(y, score, day, k: int = 100) -> dict:
+    """Exhaustividad y precisión de revisar k alertas por día."""
+    y = np.asarray(y)
+    sel = select_top_k(score, day, k)
+    return {f"recall@{k}/día": float(y[sel].sum() / y.sum()),
+            f"precisión@{k}/día": float(y[sel].mean())}
+
+
+def fit_data_weights(levels_train: pd.DataFrame, y_train) -> np.ndarray:
+    """Pesos de la matriz aprendidos por regresión logística (coeficientes
+    positivos normalizados a 1). Se ajusta solo con entrenamiento."""
+    from sklearn.linear_model import LogisticRegression
+    lr = LogisticRegression(max_iter=1000).fit(levels_train[FACTORS], y_train)
+    coef = np.clip(lr.coef_[0], 0, None)
+    return coef / coef.sum() if coef.sum() > 0 else EQUAL_WEIGHTS
 
 
 def n_distinct_scores(score) -> int:
