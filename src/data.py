@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,14 +62,41 @@ def validate_schema(df: pd.DataFrame) -> None:
         raise ValueError(f"{TARGET} tiene valores distintos de 0/1: {bad_target}")
 
 
+def _expand(values, codes) -> pd.Index:
+    """Expande valores únicos por código de categoría. El código -1 (dato
+    faltante) se convierte en NaT; take() a secas lo tomaría como 'el último
+    valor' y escondería el faltante."""
+    codes = np.asarray(codes)
+    out = values.take(np.where(codes < 0, 0, codes))
+    return out.where(codes >= 0)
+
+
+def quality_report(df: pd.DataFrame) -> dict:
+    """Controles de calidad básicos. Se imprimen; no se borra ninguna fila."""
+    rep = {
+        "filas": len(df),
+        "etiqueta faltante": int(df[TARGET].isna().sum()),
+        "monto faltante": int(df["Amount"].isna().sum()),
+        "monto <= 0": int((df["Amount"] <= 0).sum()),
+        "cuenta emisora faltante": int(df["Sender_account"].isna().sum()),
+        "cuenta receptora faltante": int(df["Receiver_account"].isna().sum()),
+        "filas duplicadas exactas": int(df.duplicated().sum()),
+    }
+    for k, v in rep.items():
+        flag = "" if (k == "filas" or v == 0) else "  <-- revisar"
+        print(f"{k:28s} {v:>12,}{flag}")
+    return rep
+
+
 def _optimize(df: pd.DataFrame) -> pd.DataFrame:
     # Date y Time llegan como categorías (pocos valores únicos). Se convierten
     # solo los valores únicos y luego se expanden por código: así no se crean
     # millones de cadenas de texto en memoria.
-    date_vals = pd.to_datetime(df["Date"].cat.categories, errors="coerce")
-    time_vals = pd.to_timedelta(df["Time"].cat.categories.astype(str), errors="coerce")
-    dates = date_vals.take(df["Date"].cat.codes.to_numpy())
-    times = time_vals.take(df["Time"].cat.codes.to_numpy())
+    date_vals = pd.DatetimeIndex(pd.to_datetime(df["Date"].cat.categories, errors="coerce"))
+    time_vals = pd.TimedeltaIndex(pd.to_timedelta(df["Time"].cat.categories.astype(str),
+                                                  errors="coerce"))
+    dates = _expand(date_vals, df["Date"].cat.codes)
+    times = _expand(time_vals, df["Time"].cat.codes)
     df["timestamp"] = dates + times
     n_bad = df["timestamp"].isna().sum()
     if n_bad:
@@ -83,7 +111,13 @@ def _optimize(df: pd.DataFrame) -> pd.DataFrame:
 def load(csv_path: Path = RAW_CSV, parquet_path: Path = PARQUET, refresh: bool = False) -> pd.DataFrame:
     """Devuelve el dataset limpio. Usa el Parquet en caché si existe."""
     if parquet_path.exists() and not refresh:
-        return pd.read_parquet(parquet_path)
+        df = pd.read_parquet(parquet_path)
+        expected = [c for c in EXPECTED_COLUMNS if c not in ("Date", "Time")] + ["timestamp"]
+        missing = [c for c in expected if c not in df.columns]
+        if missing:
+            raise ValueError(f"El Parquet en caché no tiene {missing}. "
+                             "Bórralo o usa load(refresh=True).")
+        return df
     if not csv_path.exists():
         raise FileNotFoundError(
             f"No encuentro {csv_path}. Descarga SAML-D desde Kaggle y colócalo ahí "
@@ -103,6 +137,7 @@ def load(csv_path: Path = RAW_CSV, parquet_path: Path = PARQUET, refresh: bool =
                    "Sender_account": "int64", "Receiver_account": "int64"})
     df = pd.read_csv(csv_path, dtype=dtypes)
     validate_schema(df)
+    quality_report(df)
     df = _optimize(df)
     parquet_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(parquet_path, index=False)

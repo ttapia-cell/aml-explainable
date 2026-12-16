@@ -2,9 +2,19 @@
 
 **Problema de negocio.** Los sistemas de monitoreo transaccional basados en reglas generan muchísimas alertas, y la gran mayoría son falsos positivos. Los equipos de cumplimiento gastan su capacidad revisando casos que no son lavado, mientras los patrones complejos pasan sin detectar.
 
-**Qué hace este proyecto.** Compara una matriz de riesgo al estilo GAFI (la que usaría un oficial de cumplimiento) contra XGBoost para priorizar alertas, y usa SHAP para explicar cada alerta en el lenguaje de cumplimiento: no solo *si* una transacción es sospechosa, sino *por qué*.
+**Qué hace este proyecto.** Compara una matriz de riesgo simplificada, inspirada en el enfoque basado en riesgos del GAFI, contra XGBoost para priorizar alertas con un presupuesto fijo de revisión. La explicación de cada alerta con SHAP está **pendiente** (cuaderno 04), después de los controles de validez del cuaderno 03b.
 
-**Pregunta central.** Con un presupuesto fijo de alertas que el equipo puede revisar al día, ¿cuánto lavado adicional se captura con un modelo explicable frente a una matriz de factores, y se pueden auditar sus decisiones?
+**Pregunta central.** Con un presupuesto fijo de alertas que el equipo puede revisar al día, ¿cuánto lavado adicional se captura con un modelo frente a una matriz de factores, y de dónde viene esa diferencia?
+
+## Estado
+
+| Cuaderno | Estado |
+|---|---|
+| 01 · Exploración | Hecho |
+| 02 · Variables por cuenta y matriz de línea base | Hecho; cifras por actualizar tras la revisión técnica |
+| 03 · XGBoost frente a la matriz | Hecho; cifras por actualizar tras la revisión técnica |
+| 03b · Controles de validez (etiquetas permutadas, ablación, cuentas no vistas, comparación con igual información) | Pendiente |
+| 04 · Explicabilidad con SHAP | Pendiente |
 
 ## Datos
 
@@ -12,38 +22,46 @@ SAML-D (Oztas et al., IEEE ICEBE 2023, DOI 10.1109/ICEBE59045.2023.00028): trans
 
 1. Busca "SAML-D" en Kaggle y descarga el CSV (requiere cuenta).
 2. Guárdalo como `data/raw/SAML-D.csv`.
-3. La primera carga valida el esquema y crea `data/processed/saml_d.parquet`; las siguientes son rápidas.
+3. La primera carga valida el esquema, imprime un reporte de calidad (faltantes, montos no positivos, duplicados) y crea `data/processed/saml_d.parquet`; las siguientes son rápidas.
 
 Para probar el código sin descargar nada: `python tests/make_sample.py` genera una muestra falsa con el mismo esquema.
 
 ## Estructura
 
 ```
-src/data.py                 carga, validación de esquema, caché en Parquet, indicadores básicos
+src/data.py                 carga, validación, reporte de calidad, caché en Parquet
 src/features.py             variables por cuenta con ventanas pasadas de 7 y 30 días (polars)
 src/build_features.py       calcula las variables en un proceso aparte: python -m src.build_features
-src/baseline.py             matriz de riesgo GAFI, métricas, sensibilidad a los pesos
-notebooks/01_exploracion    desbalance, señales por categoría, montos, tiempo, tipologías, cuentas
-notebooks/02_variables_y_linea_base  variables por cuenta, matriz GAFI, sensibilidad a los pesos
+src/baseline.py             matriz de riesgo simplificada, métricas, sensibilidad a los pesos
 src/model.py                matriz de entrada y entrenamiento de XGBoost
+notebooks/01_exploracion    desbalance, señales por categoría, montos, monedas, tiempo, tipologías, cuentas
+notebooks/02_variables_y_linea_base  variables por cuenta, matriz de línea base, sensibilidad a los pesos
 notebooks/03_xgboost_vs_matriz  XGBoost vs. matriz con el mismo presupuesto de alertas, validación y prueba
+notebooks/03b_validacion    (pendiente) controles de validez del resultado
 notebooks/04_explicabilidad (pendiente) SHAP global y ficha explicada por alerta
-reports/figures/            gráficos generados
+tests/test_features.py      pruebas: solo pasado, transacciones simultáneas, invariancia al futuro, alineación
 tests/make_sample.py        muestra sintética para pruebas
 ```
 
 ## Decisiones de diseño
 
-- **Sin fuga de información.** `Laundering_type` nunca entra al modelo, solo se usa para interpretar resultados. Los agregados por cuenta se calculan únicamente con transacciones anteriores a la evaluada.
-- **Validación temporal.** Se entrena con meses anteriores y se prueba con meses posteriores, como operaría un banco.
-- **Métricas adecuadas al desbalance.** PR-AUC y exhaustividad con presupuesto fijo de alertas. No se usa exactitud.
-- **Línea base normativa.** La matriz usa los factores de la Recomendación 1 del GAFI (cliente, producto/canal, geografía, transaccionalidad) con niveles fijados a priori. El factor geográfico usa la lista gris del GAFI del 24-feb-2023, fuente externa a los datos. Los pesos se evalúan con pesos iguales, pesos derivados por regresión y 300 combinaciones aleatorias.
+- **Variables solo con pasado.** Los agregados por cuenta usan únicamente transacciones con fecha **estrictamente anterior**; las operaciones del mismo segundo no se cuentan entre sí. `tests/test_features.py` verifica que calcular con el dataset completo o truncado dé lo mismo para las transacciones anteriores al corte.
+- **Alineación verificada.** El archivo de variables guarda fecha, emisor y receptor de cada fila; al leerlo se comprueba que coincidan con el dataset antes de usarlo.
+- **Sin la etiqueta ni la tipología como variables.** `Laundering_type` solo se usa para interpretar resultados. Tampoco entran números de cuenta ni fechas.
+- **Validación temporal.** Entrenamiento hasta mayo de 2023, validación en junio, prueba en julio y agosto.
+- **Métricas para el desbalance.** Average Precision (AP) de scikit-learn y exhaustividad y precisión con 100 y 500 alertas por día. La parada temprana de XGBoost usa su `aucpr`, que integra la curva de otra forma.
+- **Alertas en lote diario.** Se simula un proceso al cierre del día: se puntúan todas las operaciones del día y se revisan las k más altas. No representa alertas en tiempo real.
+- **Matriz de línea base.** Cuatro factores (cliente, producto/canal, geografía, transaccionalidad) con niveles 1-3 fijados a priori. Es de diseño propio: ni el GAFI ni la norma ecuatoriana fijan factores, escalas, cortes ni pesos. El factor geográfico usa la lista gris del GAFI **vigente en la fecha de cada transacción**. Los pesos se evalúan con pesos iguales, con una regresión logística restringida a pesos no negativos y con 300 combinaciones aleatorias.
 
 ## Limitaciones
 
-- **Datos sintéticos.** Los patrones de SAML-D (por ejemplo, qué países son de riesgo) los definieron sus autores al generarlo. Un buen desempeño aquí no garantiza el mismo desempeño con datos reales de un banco.
-- **Sin información del cliente.** SAML-D no trae condición de PEP, actividad económica, nacionalidad ni perfil declarado, que son centrales en una matriz de riesgo real. El factor cliente se aproxima con la antigüedad de la cuenta dentro del dataset.
+- **Datos sintéticos.** SAML-D sale de un simulador basado en agentes y tipologías. El modelo puede aprender firmas del generador; un buen desempeño aquí no garantiza el mismo desempeño con datos reales de un banco.
+- **Prueba no independiente del diseño.** La exploración del cuaderno 01 usó el dataset completo, incluidos los meses de prueba, y orientó el diseño de variables. La prueba es independiente del entrenamiento del modelo, pero no de las decisiones del proyecto. Con una sola realización del simulador no hay un conjunto confirmatorio.
+- **Sin información del cliente.** SAML-D no trae condición de PEP, actividad económica, nacionalidad ni perfil declarado. El factor cliente se aproxima con la antigüedad de la cuenta dentro del dataset.
 - **Producto y canal se confunden.** Ambos salen de la misma columna (tipo de pago), por eso se tratan como un solo factor.
+- **Moneda del monto por verificar.** Las variables de monto suman `Amount` sin convertir monedas; el cuaderno 01 (sección 3b) revisa si está en una unidad común.
+- **Unidad de evaluación.** Se evalúan transacciones, no casos ni cuentas: varias alertas pueden pertenecer a un mismo caso.
+- **Comparación asimétrica.** XGBoost recibe 22 variables y la matriz 4 factores: la diferencia mezcla información, representación y algoritmo. El cuaderno 03b la separa.
 - **Lavado por comercio exterior.** Over-Invoicing tiene solo 54 casos: no alcanza para un análisis específico de esa tipología.
 
 ## Cómo correrlo
@@ -51,6 +69,7 @@ tests/make_sample.py        muestra sintética para pruebas
 ```bash
 python -m venv .venv && source .venv/bin/activate   # en Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+python tests/test_features.py
 jupyter notebook notebooks/01_exploracion.ipynb
 ```
 

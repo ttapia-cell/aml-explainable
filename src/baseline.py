@@ -1,16 +1,20 @@
-"""Matriz de riesgo de línea base con los factores del GAFI, y métricas.
+"""Matriz de riesgo simplificada (línea base) y métricas.
 
-La matriz imita cómo un oficial de cumplimiento calificaría una operación:
-cada factor recibe un nivel (1 bajo, 2 medio, 3 alto) con reglas explícitas,
-y el puntaje es la suma ponderada de los niveles.
+Es una matriz de diseño propio, inspirada en el enfoque basado en riesgos de la
+Recomendación 1 del GAFI. No es una metodología exigida por el GAFI ni por la
+norma ecuatoriana: ninguna de las dos fija factores, escalas, umbrales ni pesos.
+Representa una forma común de puntuar riesgo: cada factor recibe un nivel
+(1 bajo, 2 medio, 3 alto) con reglas explícitas y el puntaje es la suma
+ponderada de los niveles.
 
-Factores (Recomendación 1 del GAFI) y su aproximación en SAML-D:
-- Cliente:            antigüedad de la cuenta emisora (único atributo de cliente
-                      derivable; SAML-D no trae PEP, actividad ni nacionalidad).
+Factores y su aproximación en SAML-D:
+- Cliente:            antigüedad de la cuenta emisora dentro del dataset (único
+                      atributo de cliente derivable; SAML-D no trae PEP,
+                      actividad ni nacionalidad).
 - Producto / canal:   tipo de pago. En SAML-D ambos salen de la misma columna,
                       por eso se tratan como un solo factor.
-- Área geográfica:    lista gris del GAFI vigente al inicio del período del
-                      dataset (24-feb-2023), fuente externa a los datos.
+- Área geográfica:    lista de jurisdicciones bajo monitoreo reforzado del GAFI
+                      ("lista gris") VIGENTE EN LA FECHA de cada transacción.
 - Transaccionalidad:  monto y frecuencia frente a percentiles del período de
                       entrenamiento.
 
@@ -20,13 +24,23 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
 from sklearn.metrics import average_precision_score
 
 FACTORS = ["f_cliente", "f_producto_canal", "f_geografia", "f_transaccionalidad"]
 
-# Países de SAML-D presentes en la lista gris del GAFI del 24-feb-2023
-# (fatf-gafi.org, "Jurisdictions under Increased Monitoring - 24 February 2023").
-FATF_GREY_FEB2023 = {"Albania", "Nigeria", "Turkey", "UAE"}
+# Países que aparecen en SAML-D y estaban en la lista gris del GAFI, por fecha
+# de vigencia (fatf-gafi.org, "Jurisdictions under Increased Monitoring"):
+# - 17-jun-2022: incluía Albania, Marruecos, Pakistán, Türkiye y Emiratos.
+# - 21-oct-2022: sale Pakistán.
+# - 24-feb-2023: sale Marruecos, entra Nigeria.
+# - 23-jun-2023: sin cambios para estos países (el dataset termina en ago-2023).
+FATF_GREY_LISTS = [
+    (pd.Timestamp("2022-06-17"), {"Albania", "Morocco", "Pakistan", "Turkey", "UAE"}),
+    (pd.Timestamp("2022-10-21"), {"Albania", "Morocco", "Turkey", "UAE"}),
+    (pd.Timestamp("2023-02-24"), {"Albania", "Nigeria", "Turkey", "UAE"}),
+    (pd.Timestamp("2023-06-23"), {"Albania", "Nigeria", "Turkey", "UAE"}),
+]
 
 PRODUCT_LEVEL = {
     "Cash Deposit": 3, "Cash Withdrawal": 3,  # efectivo: alto
@@ -37,8 +51,19 @@ PRODUCT_LEVEL = {
 EQUAL_WEIGHTS = np.array([0.25, 0.25, 0.25, 0.25])
 
 
-def score_factors(df: pd.DataFrame, feats: pd.DataFrame, train_mask: pd.Series,
-                  high_risk: set[str] = FATF_GREY_FEB2023) -> pd.DataFrame:
+def grey_listed(country: pd.Series, ts: pd.Series) -> np.ndarray:
+    """True si el país estaba en la lista gris vigente en la fecha de la transacción."""
+    country = country.astype(str).to_numpy()
+    ts = ts.to_numpy()
+    out = np.zeros(len(country), dtype=bool)
+    starts = [s for s, _ in FATF_GREY_LISTS] + [pd.Timestamp.max]
+    for (start, listed), end in zip(FATF_GREY_LISTS, starts[1:]):
+        in_period = (ts >= np.datetime64(start)) & (ts < np.datetime64(end))
+        out |= in_period & np.isin(country, list(listed))
+    return out
+
+
+def score_factors(df: pd.DataFrame, feats: pd.DataFrame, train_mask: pd.Series) -> pd.DataFrame:
     """Devuelve un DataFrame con el nivel 1-3 de cada factor por transacción."""
     out = pd.DataFrame(index=df.index)
 
@@ -50,8 +75,8 @@ def score_factors(df: pd.DataFrame, feats: pd.DataFrame, train_mask: pd.Series,
 
     snd = df["Sender_bank_location"].astype(str)
     rcv = df["Receiver_bank_location"].astype(str)
-    listed = snd.isin(high_risk) | rcv.isin(high_risk)
-    out["f_geografia"] = np.select([listed, snd != rcv], [3, 2], 1).astype("int8")
+    listed = grey_listed(snd, df["timestamp"]) | grey_listed(rcv, df["timestamp"])
+    out["f_geografia"] = np.select([listed, (snd != rcv).to_numpy()], [3, 2], 1).astype("int8")
 
     # Umbrales calculados solo con el período de entrenamiento
     amt, freq = df["Amount"], feats["s_n_tx_7d"]
@@ -68,21 +93,30 @@ def matrix_score(levels: pd.DataFrame, weights=EQUAL_WEIGHTS) -> np.ndarray:
 
 
 def risk_category(score: np.ndarray) -> np.ndarray:
-    """Alto / medio / bajo sobre la escala 1-3, como exige la norma."""
+    """Alto / medio / bajo: la escala 1-3 dividida en tercios. Los cortes (1,67 y
+    2,34) son una convención de este proyecto, no un requisito normativo."""
     return np.select([score >= 2.34, score >= 1.67], ["alto", "medio"], "bajo")
 
 
 # ---------- Métricas ----------
 
-def pr_auc(y, score) -> float:
+def average_precision(y, score) -> float:
+    """Average Precision (AP) de scikit-learn: resume la curva precisión-
+    exhaustividad sin interpolar. No es idéntica al 'aucpr' que XGBoost usa
+    para la parada temprana."""
     return float(average_precision_score(y, score))
 
 
+pr_auc = average_precision  # nombre anterior, se mantiene por compatibilidad
+
+
 def select_top_k(score, day, k: int = 100, seed: int = 0) -> np.ndarray:
-    """Máscara de las k transacciones de mayor puntaje de cada día (las alertas
-    que el equipo alcanzaría a revisar). Los empates se rompen al azar con
-    semilla fija: una matriz con pocos valores posibles genera muchos empates,
-    y ese es justamente uno de sus límites."""
+    """Máscara de las k transacciones de mayor puntaje de cada día.
+
+    Supone un proceso EN LOTE AL CIERRE DEL DÍA: se puntúan todas las operaciones
+    del día y se envían a revisión las k más altas. No representa alertas en
+    tiempo real. Los empates se rompen al azar con semilla fija: una matriz con
+    pocos valores posibles genera muchos empates, y ese es uno de sus límites."""
     n = len(score)
     noise = np.random.default_rng(seed).random(n)
     day_codes = pd.factorize(np.asarray(day))[0]
@@ -104,7 +138,7 @@ def recall_at_budget(y, score, day, k: int = 100, seed: int = 0) -> float:
 
 
 def alert_stats(y, score, day, k: int = 100) -> dict:
-    """Exhaustividad y precisión de revisar k alertas por día."""
+    """Exhaustividad y precisión de revisar k alertas por día (proceso en lote diario)."""
     y = np.asarray(y)
     sel = select_top_k(score, day, k)
     return {f"recall@{k}/día": float(y[sel].sum() / y.sum()),
@@ -112,12 +146,34 @@ def alert_stats(y, score, day, k: int = 100) -> dict:
 
 
 def fit_data_weights(levels_train: pd.DataFrame, y_train) -> np.ndarray:
-    """Pesos de la matriz aprendidos por regresión logística (coeficientes
-    positivos normalizados a 1). Se ajusta solo con entrenamiento."""
-    from sklearn.linear_model import LogisticRegression
-    lr = LogisticRegression(max_iter=1000).fit(levels_train[FACTORS], y_train)
-    coef = np.clip(lr.coef_[0], 0, None)
-    return coef / coef.sum() if coef.sum() > 0 else EQUAL_WEIGHTS
+    """Pesos de la matriz por regresión logística RESTRINGIDA a pesos no negativos.
+
+    Se optimiza directamente la verosimilitud con la restricción w >= 0 (el
+    intercepto es libre) y luego se normaliza a suma 1. Normalizar no cambia el
+    orden de las transacciones, así que el ranking de la matriz es exactamente
+    el de esa regresión restringida. Se ajusta solo con entrenamiento. Como los
+    niveles son discretos, se agrupa por combinación de niveles (máximo 81)."""
+    X = levels_train[FACTORS].to_numpy(dtype=float)
+    y = np.asarray(y_train, dtype=float)
+    combos, inv = np.unique(X, axis=0, return_inverse=True)
+    n = np.bincount(inv.ravel(), minlength=len(combos)).astype(float)
+    pos = np.bincount(inv.ravel(), weights=y, minlength=len(combos))
+
+    def nll(theta):
+        z = theta[0] + combos @ theta[1:]
+        return float(np.sum(n * np.logaddexp(0, z) - pos * z))
+
+    def grad(theta):
+        z = theta[0] + combos @ theta[1:]
+        r = n / (1 + np.exp(-z)) - pos
+        return np.r_[r.sum(), combos.T @ r]
+
+    p0 = pos.sum() / n.sum()
+    theta0 = np.r_[np.log(p0 / (1 - p0)), np.zeros(len(FACTORS))]
+    bounds = [(None, None)] + [(0, None)] * len(FACTORS)
+    res = minimize(nll, theta0, jac=grad, method="L-BFGS-B", bounds=bounds)
+    w = np.clip(res.x[1:], 0, None)
+    return w / w.sum() if w.sum() > 0 else EQUAL_WEIGHTS
 
 
 def n_distinct_scores(score) -> int:
@@ -126,13 +182,14 @@ def n_distinct_scores(score) -> int:
 
 def sensitivity(levels: pd.DataFrame, y, day, n: int = 300, k: int = 100, seed: int = 42):
     """Pesos aleatorios Dirichlet(1,1,1,1): cuánto cambia el desempeño de la matriz
-    según cómo se repartan los pesos entre los cuatro factores."""
+    según cómo se repartan los pesos entre los cuatro factores. Este muestreo casi
+    nunca produce pesos exactamente cero (no explora los bordes)."""
     rng = np.random.default_rng(seed)
     W = rng.dirichlet(np.ones(len(FACTORS)), size=n)
     rows = []
     for w in W:
         s = matrix_score(levels, w)
         rows.append({**dict(zip(FACTORS, w)),
-                     "pr_auc": pr_auc(y, s),
+                     "ap": average_precision(y, s),
                      "recall_at_k": recall_at_budget(y, s, day, k)})
     return pd.DataFrame(rows)

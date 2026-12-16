@@ -64,14 +64,40 @@ def build_features(df_pd: pd.DataFrame) -> pd.DataFrame:
         "cross": cross.astype(np.int32),
     })
     del cross
-    res = _compute(base).to_pandas()
+    res = _compute(base).drop("row_id").to_pandas()
     res.index = df_pd.index
     return res
 
 
+KEY_COLUMNS = {"_timestamp": "timestamp", "_sender": "Sender_account",
+               "_receiver": "Receiver_account"}
+
+
+def load_features(df: pd.DataFrame, path: Path = FEATURES) -> pd.DataFrame:
+    """Lee las variables guardadas y verifica que cada fila corresponda a la misma
+    transacción de df (fecha, emisor y receptor). Si no coinciden, se detiene en
+    vez de asignar variables a transacciones equivocadas."""
+    f = pd.read_parquet(path)
+    missing = [k for k in KEY_COLUMNS if k not in f.columns]
+    if missing:
+        raise ValueError(f"{path.name} no tiene columnas de control {missing}: es de una "
+                         "versión anterior. Bórralo y vuelve a correr src.build_features.")
+    if len(f) != len(df):
+        raise ValueError(f"{path.name} tiene {len(f):,} filas y el dataset {len(df):,}. "
+                         "Bórralo y vuelve a calcular las variables.")
+    for k, col in KEY_COLUMNS.items():
+        if not np.array_equal(f[k].to_numpy(), df[col].to_numpy()):
+            raise ValueError(f"Las variables no están alineadas con el dataset ({col}). "
+                             f"Borra {path.name} y vuelve a calcularlas.")
+    out = f[ALL_FEATURES]
+    out.index = df.index
+    return out
+
+
 def build_from_parquet(src: Path, dst: Path = FEATURES) -> None:
     """Lee el Parquet de src.data directamente con polars (sin pandas), calcula
-    las variables y las guarda en dst, en el mismo orden de filas."""
+    las variables y las guarda en dst, en el mismo orden de filas, junto con
+    columnas de control (fecha, emisor, receptor) para verificar la alineación."""
     base = (pl.scan_parquet(src)
             .select(
                 pl.int_range(pl.len(), dtype=pl.Int32).alias("row_id"),
@@ -84,9 +110,12 @@ def build_from_parquet(src: Path, dst: Path = FEATURES) -> None:
                 (pl.col("Sender_bank_location").cast(pl.Utf8)
                  != pl.col("Receiver_bank_location").cast(pl.Utf8)).cast(pl.Int32).alias("cross"),
             ).collect())
+    keys = base.select("row_id", pl.col("timestamp").alias("_timestamp"),
+                       pl.col("s").alias("_sender"), pl.col("r").alias("_receiver"))
     out = _compute(base)
     del base
     gc.collect()
+    out = out.join(keys, on="row_id").sort("row_id").drop("row_id")
     dst.parent.mkdir(parents=True, exist_ok=True)
     out.write_parquet(dst)
 
@@ -102,7 +131,9 @@ def _compute(base: pl.DataFrame) -> pl.DataFrame:
     lf = base.lazy()
     del base
 
-    sender = (lf.sort(["s", "timestamp", "row_id"]).select(
+    sender = (lf.sort(["s", "timestamp", "row_id"]).with_columns(
+        (pl.col("new_pair").cum_sum().over("s") - pl.col("new_pair")).alias("_cs_before"),
+    ).select(
         "row_id",
         _win("one", "7d", "s").alias("s_n_tx_7d"),
         _win("one", "30d", "s").alias("s_n_tx_30d"),
@@ -110,8 +141,10 @@ def _compute(base: pl.DataFrame) -> pl.DataFrame:
         _win("cash", "30d", "s").alias("_cash30"),
         _win("cross", "30d", "s").alias("_cross30"),
         _win("new_pair", "30d", "s").alias("s_new_receivers_30d"),
-        # acumulado de pares nuevos ANTES de esta fila
-        (pl.col("new_pair").cum_sum().over("s") - pl.col("new_pair")).alias("s_n_receivers_total"),
+        # Destinatarios distintos con fecha ESTRICTAMENTE anterior: dentro de un
+        # mismo segundo se toma el valor de la primera fila, así las transacciones
+        # simultáneas no se cuentan entre sí (misma regla que las ventanas).
+        pl.col("_cs_before").min().over(["s", "timestamp"]).alias("s_n_receivers_total"),
         ((pl.col("timestamp") - pl.col("timestamp").min().over("s")).dt.total_seconds()
          / 86_400).cast(pl.Float32).alias("s_days_since_first"),
     ).collect())
@@ -138,7 +171,7 @@ def _compute(base: pl.DataFrame) -> pl.DataFrame:
                pl.when(n30 > 0).then(pl.col("_cross30") / n30).cast(pl.Float32).alias("s_cross_share_30d"),
            ).with_columns(
                (pl.col("amt") / pl.col("s_amt_mean_30d")).cast(pl.Float32).alias("amt_vs_profile"),
-           ).select(ALL_FEATURES))
+           ).select(["row_id"] + ALL_FEATURES))
     del sender, receiver, amount
     gc.collect()
     return out
