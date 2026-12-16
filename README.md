@@ -13,7 +13,7 @@
 | 01 · Exploración | Hecho |
 | 02 · Variables por cuenta y matriz de línea base | Hecho; cifras por actualizar tras la revisión técnica |
 | 03 · XGBoost frente a la matriz | Hecho; cifras por actualizar tras la revisión técnica |
-| 03b · Controles de validez (etiquetas permutadas, ablación, cuentas no vistas, comparación con igual información) | Pendiente |
+| 03b · Controles de validez (etiquetas permutadas, ablación, cuentas no vistas, calentamiento, igual información, incertidumbre, capacidad, estabilidad por tipología) | En curso |
 | 04 · Explicabilidad con SHAP | Pendiente |
 
 ## Datos
@@ -37,7 +37,8 @@ src/model.py                matriz de entrada y entrenamiento de XGBoost
 notebooks/01_exploracion    desbalance, señales por categoría, montos, monedas, tiempo, tipologías, cuentas
 notebooks/02_variables_y_linea_base  variables por cuenta, matriz de línea base, sensibilidad a los pesos
 notebooks/03_xgboost_vs_matriz  XGBoost vs. matriz con el mismo presupuesto de alertas, validación y prueba
-notebooks/03b_validacion    (pendiente) controles de validez del resultado
+src/validation.py           cortes, corridas con caché, bootstrap por bloques de días, permutaciones, segmentos
+notebooks/03b_validacion    controles de validez del resultado
 notebooks/04_explicabilidad (pendiente) SHAP global y ficha explicada por alerta
 tests/test_features.py      pruebas: solo pasado, transacciones simultáneas, invariancia al futuro, alineación
 tests/make_sample.py        muestra sintética para pruebas
@@ -46,10 +47,11 @@ tests/make_sample.py        muestra sintética para pruebas
 ## Decisiones de diseño
 
 - **Variables solo con pasado.** Los agregados por cuenta usan únicamente transacciones con fecha **estrictamente anterior**; las operaciones del mismo segundo no se cuentan entre sí. `tests/test_features.py` verifica que calcular con el dataset completo o truncado dé lo mismo para las transacciones anteriores al corte.
-- **Alineación verificada.** El archivo de variables guarda fecha, emisor y receptor de cada fila; al leerlo se comprueba que coincidan con el dataset antes de usarlo.
+- **Alineación verificada.** El archivo de variables guarda fecha, emisor, receptor y monto de cada fila; al leerlo se comprueba que coincidan con el dataset antes de usarlo.
 - **Sin la etiqueta ni la tipología como variables.** `Laundering_type` solo se usa para interpretar resultados. Tampoco entran números de cuenta ni fechas.
 - **Validación temporal.** Entrenamiento hasta mayo de 2023, validación en junio, prueba en julio y agosto.
 - **Métricas para el desbalance.** Average Precision (AP) de scikit-learn y exhaustividad y precisión con 100 y 500 alertas por día. La parada temprana de XGBoost usa su `aucpr`, que integra la curva de otra forma.
+- **Monto en unidad común.** En las 13 monedas de pago, la mediana del monto está entre 0,99 y 1,25 veces la mediana global (cuaderno 01, sección 3b): `Amount` ya está en una unidad común y puede sumarse sin convertir.
 - **Alertas en lote diario.** Se simula un proceso al cierre del día: se puntúan todas las operaciones del día y se revisan las k más altas. No representa alertas en tiempo real.
 - **Matriz de línea base.** Cuatro factores (cliente, producto/canal, geografía, transaccionalidad) con niveles 1-3 fijados a priori. Es de diseño propio: ni el GAFI ni la norma ecuatoriana fijan factores, escalas, cortes ni pesos. El factor geográfico usa la lista gris del GAFI **vigente en la fecha de cada transacción**. Los pesos se evalúan con pesos iguales, con una regresión logística restringida a pesos no negativos y con 300 combinaciones aleatorias.
 
@@ -59,7 +61,6 @@ tests/make_sample.py        muestra sintética para pruebas
 - **Prueba no independiente del diseño.** La exploración del cuaderno 01 usó el dataset completo, incluidos los meses de prueba, y orientó el diseño de variables. La prueba es independiente del entrenamiento del modelo, pero no de las decisiones del proyecto. Con una sola realización del simulador no hay un conjunto confirmatorio.
 - **Sin información del cliente.** SAML-D no trae condición de PEP, actividad económica, nacionalidad ni perfil declarado. El factor cliente se aproxima con la antigüedad de la cuenta dentro del dataset.
 - **Producto y canal se confunden.** Ambos salen de la misma columna (tipo de pago), por eso se tratan como un solo factor.
-- **Moneda del monto por verificar.** Las variables de monto suman `Amount` sin convertir monedas; el cuaderno 01 (sección 3b) revisa si está en una unidad común.
 - **Unidad de evaluación.** Se evalúan transacciones, no casos ni cuentas: varias alertas pueden pertenecer a un mismo caso.
 - **Comparación asimétrica.** XGBoost recibe 22 variables y la matriz 4 factores: la diferencia mezcla información, representación y algoritmo. El cuaderno 03b la separa.
 - **Lavado por comercio exterior.** Over-Invoicing tiene solo 54 casos: no alcanza para un análisis específico de esa tipología.

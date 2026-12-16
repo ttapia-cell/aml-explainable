@@ -70,12 +70,12 @@ def build_features(df_pd: pd.DataFrame) -> pd.DataFrame:
 
 
 KEY_COLUMNS = {"_timestamp": "timestamp", "_sender": "Sender_account",
-               "_receiver": "Receiver_account"}
+               "_receiver": "Receiver_account", "_amount": "Amount"}
 
 
 def load_features(df: pd.DataFrame, path: Path = FEATURES) -> pd.DataFrame:
     """Lee las variables guardadas y verifica que cada fila corresponda a la misma
-    transacción de df (fecha, emisor y receptor). Si no coinciden, se detiene en
+    transacción de df (fecha, emisor, receptor y monto exacto). Si no coinciden, se detiene en
     vez de asignar variables a transacciones equivocadas."""
     f = pd.read_parquet(path)
     missing = [k for k in KEY_COLUMNS if k not in f.columns]
@@ -97,7 +97,7 @@ def load_features(df: pd.DataFrame, path: Path = FEATURES) -> pd.DataFrame:
 def build_from_parquet(src: Path, dst: Path = FEATURES) -> None:
     """Lee el Parquet de src.data directamente con polars (sin pandas), calcula
     las variables y las guarda en dst, en el mismo orden de filas, junto con
-    columnas de control (fecha, emisor, receptor) para verificar la alineación."""
+    columnas de control (fecha, emisor, receptor, monto) para verificar la alineación."""
     base = (pl.scan_parquet(src)
             .select(
                 pl.int_range(pl.len(), dtype=pl.Int32).alias("row_id"),
@@ -110,8 +110,13 @@ def build_from_parquet(src: Path, dst: Path = FEATURES) -> None:
                 (pl.col("Sender_bank_location").cast(pl.Utf8)
                  != pl.col("Receiver_bank_location").cast(pl.Utf8)).cast(pl.Int32).alias("cross"),
             ).collect())
-    keys = base.select("row_id", pl.col("timestamp").alias("_timestamp"),
-                       pl.col("s").alias("_sender"), pl.col("r").alias("_receiver"))
+    keys = (pl.scan_parquet(src)
+            .select(pl.int_range(pl.len(), dtype=pl.Int32).alias("row_id"),
+                    pl.col("timestamp").alias("_timestamp"),
+                    pl.col("Sender_account").alias("_sender"),
+                    pl.col("Receiver_account").alias("_receiver"),
+                    pl.col("Amount").alias("_amount"))
+            .collect())
     out = _compute(base)
     del base
     gc.collect()
