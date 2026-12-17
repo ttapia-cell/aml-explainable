@@ -4,6 +4,8 @@ numpy>=1.26
 polars>=1.0
 matplotlib>=3.8
 jupyter>=1.0
+scipy>=1.11
+pytest>=8.0
 # Siguientes etapas
 scikit-learn>=1.4
 xgboost>=2.0

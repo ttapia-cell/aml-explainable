@@ -12,6 +12,8 @@ distintos en cada ventana (que es lento en cuentas con miles de operaciones).
 from __future__ import annotations
 
 import gc
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +22,7 @@ import polars as pl
 
 ROOT = Path(__file__).resolve().parents[1]
 FEATURES = ROOT / "data" / "processed" / "features.parquet"
+MANIFEST = FEATURES.with_name("features.manifest.json")
 
 CASH_TYPES = ["Cash Deposit", "Cash Withdrawal"]
 
@@ -73,10 +76,42 @@ KEY_COLUMNS = {"_timestamp": "timestamp", "_sender": "Sender_account",
                "_receiver": "Receiver_account", "_amount": "Amount"}
 
 
-def load_features(df: pd.DataFrame, path: Path = FEATURES) -> pd.DataFrame:
-    """Lee las variables guardadas y verifica que cada fila corresponda a la misma
-    transacción de df (fecha, emisor, receptor y monto exacto). Si no coinciden, se detiene en
-    vez de asignar variables a transacciones equivocadas."""
+def sha256_file(path: Path, chunk: int = 1 << 22) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while b := fh.read(chunk):
+            h.update(b)
+    return h.hexdigest()
+
+
+def code_sha256() -> str:
+    """Huella del código que calcula las variables (este archivo)."""
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+
+def expected_manifest(src: Path) -> dict:
+    return {"fuente_sha256": sha256_file(src), "codigo_sha256": code_sha256()}
+
+
+def features_up_to_date(src: Path, dst: Path = FEATURES) -> bool:
+    """True si dst existe y fue calculado con el mismo dataset fuente y el mismo código."""
+    man = dst.with_name("features.manifest.json")
+    if not (dst.exists() and man.exists()):
+        return False
+    saved = json.loads(man.read_text())
+    return all(saved.get(k) == v for k, v in expected_manifest(src).items())
+
+
+def load_features(df: pd.DataFrame, path: Path = FEATURES, src: Path | None = None) -> pd.DataFrame:
+    """Lee las variables guardadas y verifica:
+    1. que fueron calculadas con el dataset fuente y el código actuales (manifiesto con
+       huellas SHA-256; cubre columnas que no están en la llave, como el tipo de pago);
+    2. que cada fila corresponde a la misma transacción de df (fecha, emisor, receptor
+       y monto exacto).
+    Si algo no coincide, se detiene en vez de asignar variables equivocadas."""
+    if src is not None and not features_up_to_date(src, path):
+        raise ValueError(f"{path.name} no corresponde al dataset o al código actual "
+                         "(o no tiene manifiesto). Corre: python -m src.build_features")
     f = pd.read_parquet(path)
     missing = [k for k in KEY_COLUMNS if k not in f.columns]
     if missing:
@@ -123,6 +158,8 @@ def build_from_parquet(src: Path, dst: Path = FEATURES) -> None:
     out = out.join(keys, on="row_id").sort("row_id").drop("row_id")
     dst.parent.mkdir(parents=True, exist_ok=True)
     out.write_parquet(dst)
+    man = {**expected_manifest(src), "filas": out.height, "variables": ALL_FEATURES}
+    dst.with_name("features.manifest.json").write_text(json.dumps(man, indent=2))
 
 
 def _compute(base: pl.DataFrame) -> pl.DataFrame:
