@@ -13,6 +13,7 @@ import json
 import time
 from pathlib import Path
 
+from collections import OrderedDict
 import numpy as np
 import pandas as pd
 import xgboost as xgb
@@ -92,18 +93,25 @@ class Evaluator:
         self.day_codes, self.days = pd.factorize(np.asarray(day), sort=True)
         self.D = len(self.days)
         self.typ = None if typology is None else np.asarray(typology)
-        self._cache = {}
+        self._cache = OrderedDict()
 
     # --- AP con pesos de día (equivalente a average_precision_score si pesos = 1)
     def _prep(self, score):
+        # La caché guarda también el arreglo: así su id() no puede reutilizarse
+        # para otro puntaje mientras la entrada exista. Máximo 8 entradas.
         key = id(score)
-        if key not in self._cache:
-            s = np.asarray(score, dtype="float64")
-            order = np.argsort(-s, kind="stable")
-            ss = s[order]
-            last = np.r_[ss[1:] != ss[:-1], True]   # última fila de cada grupo de empates
-            self._cache[key] = (order, last)
-        return self._cache[key]
+        hit = self._cache.get(key)
+        if hit is not None and hit[0] is score:
+            self._cache.move_to_end(key)
+            return hit[1], hit[2]
+        s = np.asarray(score, dtype="float64")
+        order = np.argsort(-s, kind="stable")
+        ss = s[order]
+        last = np.r_[ss[1:] != ss[:-1], True]   # última fila de cada grupo de empates
+        self._cache[key] = (score, order, last)
+        while len(self._cache) > 8:
+            self._cache.popitem(last=False)
+        return order, last
 
     def ap(self, score, day_w=None, y=None) -> float:
         order, last = self._prep(score)
