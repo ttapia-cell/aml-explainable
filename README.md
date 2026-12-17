@@ -13,7 +13,7 @@
 | 01 · Exploración | Hecho |
 | 02 · Variables por cuenta y matriz de línea base | Hecho; cifras por actualizar tras la revisión técnica |
 | 03 · XGBoost frente a la matriz | Hecho; cifras por actualizar tras la revisión técnica |
-| 03b · Controles de validez (etiquetas permutadas, ablación, cuentas no vistas, calentamiento, igual información, incertidumbre, capacidad, estabilidad por tipología) | En curso |
+| 03b · Controles de validez (etiquetas permutadas, ablación, cuentas no vistas, calentamiento, igual información, incertidumbre, capacidad, estabilidad por tipología) | Hecho |
 | 04 · Explicabilidad con SHAP | Pendiente |
 
 ## Datos
@@ -62,7 +62,8 @@ tests/make_sample.py        muestra sintética para pruebas
 - **Sin información del cliente.** SAML-D no trae condición de PEP, actividad económica, nacionalidad ni perfil declarado. El factor cliente se aproxima con la antigüedad de la cuenta dentro del dataset.
 - **Producto y canal se confunden.** Ambos salen de la misma columna (tipo de pago), por eso se tratan como un solo factor.
 - **Unidad de evaluación.** Se evalúan transacciones, no casos ni cuentas: varias alertas pueden pertenecer a un mismo caso.
-- **Comparación asimétrica.** XGBoost recibe 22 variables y la matriz 4 factores: la diferencia mezcla información, representación y algoritmo. El cuaderno 03b la separa.
+- **Cuentas nuevas no evaluables.** En junio 2023 ningún caso de lavado proviene de un emisor sin historia previa, así que el desempeño en cuentas nuevas no se puede medir con SAML-D.
+- **Comparación asimétrica.** XGBoost recibe 22 variables y la matriz 4 factores: la diferencia mezcla información, representación y algoritmo. El cuaderno 03b la separa: con los mismos 4 factores el algoritmo casi no aporta, y con las 22 variables una logística queda muy por debajo de XGBoost; la ventaja viene de combinar el historial de las cuentas de forma no lineal.
 - **Lavado por comercio exterior.** Over-Invoicing tiene solo 54 casos: no alcanza para un análisis específico de esa tipología.
 
 ## Cómo correrlo
