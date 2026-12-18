@@ -2,7 +2,7 @@
 
 **Problema de negocio.** Los sistemas de monitoreo transaccional basados en reglas generan muchísimas alertas, y la gran mayoría son falsos positivos. Los equipos de cumplimiento gastan su capacidad revisando casos que no son lavado, mientras los patrones complejos pasan sin detectar.
 
-**Qué hace este proyecto.** Compara una matriz de riesgo simplificada, inspirada en el enfoque basado en riesgos del GAFI, contra XGBoost para priorizar alertas con un presupuesto fijo de revisión. La explicación de cada alerta con SHAP está **pendiente** (cuaderno 04), después de los controles de validez del cuaderno 03b.
+**Qué hace este proyecto.** Compara una matriz de riesgo simplificada, inspirada en el enfoque basado en riesgos del GAFI, contra XGBoost para priorizar alertas con un presupuesto fijo de revisión. Además audita de dónde sale el desempeño en SAML-D: historial de cuentas, interacciones y la actividad de las cuentas antes de lavar (cuadernos 04 a 06b). La explicación con SHAP queda para después de la evaluación confirmatoria.
 
 **Pregunta central.** Con un presupuesto fijo de alertas que el equipo puede revisar al día, ¿cuánto lavado adicional se captura con un modelo frente a una matriz de factores, y de dónde viene esa diferencia?
 
@@ -14,7 +14,13 @@
 | 02 · Variables por cuenta y matriz de línea base | Hecho; cifras por actualizar tras la revisión técnica |
 | 03 · XGBoost frente a la matriz | Hecho; cifras por actualizar tras la revisión técnica |
 | 03b · Controles de validez (etiquetas permutadas, ablación, cuentas no vistas, calentamiento, igual información, incertidumbre, capacidad, estabilidad por tipología). Versión 03b.1 tras la tercera auditoría | Hecho |
-| 04 · Explicabilidad con SHAP | Pendiente |
+| 04 · Historial de cuentas y huella del generador (descriptivo) | Hecho |
+| 05 · Comparación con Oni (2026) bajo el mismo protocolo; modelo aditivo; prueba del clasificador | Hecho |
+| 06 · Prueba del clasificador con volumen controlado | Hecho (control de V1–V3 fallido; ver 06b) |
+| 06b · Control corregido por permutación dentro de celdas (protocolo registrado antes) | Hecho |
+| Protocolo congelado para julio y agosto | En auditoría (`reports/protocolo_congelado.md`) |
+| 07 · Evaluación confirmatoria (julio y agosto) | Pendiente |
+| SHAP | Después del 07 |
 
 ## Datos
 
@@ -39,7 +45,12 @@ notebooks/02_variables_y_linea_base  variables por cuenta, matriz de línea base
 notebooks/03_xgboost_vs_matriz  XGBoost vs. matriz con el mismo presupuesto de alertas, validación y prueba
 src/validation.py           cortes, corridas con caché, bootstrap por bloques de días, permutaciones, segmentos
 notebooks/03b_validacion    controles de validez del resultado
-notebooks/04_explicabilidad (pendiente) SHAP global y ficha explicada por alerta
+notebooks/04_historial_y_generador  actividad de las cuentas antes de lavar, reutilización, historial (descriptivo)
+notebooks/05_comparacion_oni  predictores de Oni (2026), etiquetas previas, modelo aditivo, prueba del clasificador
+notebooks/06_clasificador_controlado  prueba del clasificador emparejada por volumen y antigüedad
+notebooks/06b_control_permutacion  control por permutación dentro de celdas
+reports/06b_protocolo.md    protocolo del 06b, registrado antes de ejecutarlo
+reports/protocolo_congelado.md  protocolo de la evaluación confirmatoria de julio y agosto
 tests/test_features.py      pruebas: solo pasado, transacciones simultáneas, invariancia al futuro, alineación
 tests/test_validation.py    pruebas: AP contra sklearn, bootstrap vectorizado, caché firmada, curva de capacidad
 tests/make_sample.py        muestra sintética para pruebas
@@ -53,7 +64,7 @@ reports/03b1_notas_implementacion.md  cambios del 03b.1, equivalencias verificad
 - **Alineación verificada.** El archivo de variables guarda fecha, emisor, receptor y monto de cada fila, y un manifiesto con la huella SHA-256 del dataset fuente y del código que las calcula. Al leerlas se comprueba todo antes de usarlas; si algo cambió, se recalculan.
 - **Caché firmada.** Cada modelo del cuaderno 03b guarda una huella de lo que lo determina (dataset, código, columnas, etiquetas, cortes, hiperparámetros); un resultado solo se reutiliza si la huella coincide.
 - **Sin la etiqueta ni la tipología como variables.** `Laundering_type` solo se usa para interpretar resultados. Tampoco entran números de cuenta ni fechas.
-- **Validación temporal.** Entrenamiento hasta mayo de 2023, validación en junio, prueba en julio y agosto.
+- **Validación temporal.** Cuaderno 03 y anteriores: entrenamiento hasta mayo de 2023, validación en junio, prueba en julio y agosto. Cuadernos 03b a 06b: ajuste del 6-nov-2022 al 30-abr-2023, parada temprana en mayo, evaluación en junio (conjunto de desarrollo). Julio y agosto quedan reservados para una sola evaluación con el protocolo congelado.
 - **Métricas para el desbalance.** Average Precision (AP) de scikit-learn y exhaustividad y precisión con 100 y 500 alertas por día. La parada temprana de XGBoost usa su `aucpr`, que integra la curva de otra forma.
 - **Monto en unidades del simulador.** En las 13 monedas de pago, la mediana del monto está entre 0,99 y 1,25 veces la mediana global (cuaderno 01, sección 3b). Eso es compatible con una unidad común, pero no lo demuestra: el simulador podría generar montos parecidos y asignar la moneda después. `Amount` se trata como "unidades del simulador" y no se atribuye significado económico a sumas entre monedas. Quitar todas las variables de monto no cambia el desempeño (cuaderno 03b).
 - **Alertas en lote diario.** Se simula un proceso al cierre del día: se puntúan todas las operaciones del día y se revisan las k más altas. No representa alertas en tiempo real.
