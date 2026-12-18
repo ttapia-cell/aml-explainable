@@ -142,7 +142,7 @@ No se ajusta nada con julio y agosto.
   - diseño de H5 de la sección 6.
 - **Prueba previa.** Antes de usar los datos reales, se prueba con datos reducidos. La prueba debe recorrer todas las celdas y producir la tabla de decisiones.
 - **Registro.** Se anotan semillas, columnas, configuraciones, versiones de paquetes y el commit efectivamente ejecutado.
-- **Commit registrado antes de ejecutar:** `(se completa al fijar)`.
+- **Commit registrado antes de ejecutar:** `046be08` (etiqueta `protocolo-07`). Esta línea es el único cambio posterior a la etiqueta.
 
 ## 10. Hallazgo de la auditoría que no se incorpora
 
