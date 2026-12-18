@@ -87,7 +87,7 @@ Los márgenes (0,10 y 0,01 de AP; 90 %; 20 puntos) son **convencionales**, fijad
 
 ## 6. Diseño de H5: entrenamiento con información disponible antes de julio
 
-Es igual al 06b, excepto en cuatro puntos:
+Es igual al 06b, excepto en cinco puntos:
 
 1. **Partición de emisores sin usar etiquetas.** Un emisor va a entrenamiento si el último dígito hexadecimal de SHA-256(número de cuenta) es par, y a evaluación en caso contrario. No se estratifica por grupo.
 2. **Grupos de entrenamiento con información anterior al 1-jul-2023.** t0 es la primera participación ilícita (como emisor o receptor) anterior al 1-jul.
@@ -96,7 +96,8 @@ Es igual al 06b, excepto en cuatro puntos:
 3. **Grupos de evaluación con información anterior al 24-ago-2023.** Se recalcula t0 con todas las ilícitas hasta esa fecha.
    - A: transacciones legítimas del 1-jul al 23-ago con fecha < t0.
    - B: emisores sin participación ilícita hasta el 23-ago, con transacciones del 1-jul al 23-ago.
-4. **Seguimiento distinto.** Los períodos de seguimiento de entrenamiento y evaluación son distintos. Algunos emisores B de entrenamiento serán A más adelante, y algunos B de evaluación podrían lavar después del 23-ago. Se reporta cuántos B de entrenamiento pasan a A antes del 24-ago, sin reclasificarlos.
+4. **Mínimo de observaciones.** Si la evaluación tiene menos de 30 emisores A, H5 es no evaluable. En junio había más de 150.
+5. **Seguimiento distinto.** Los períodos de seguimiento de entrenamiento y evaluación son distintos. Algunos emisores B de entrenamiento serán A más adelante, y algunos B de evaluación podrían lavar después del 23-ago. Se reporta cuántos B de entrenamiento pasan a A antes del 24-ago, sin reclasificarlos.
 
 **Igual que en el 06b:**
 - Una transacción por emisor, elegida con semilla.
