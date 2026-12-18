@@ -13,7 +13,7 @@
 | 01 · Exploración | Hecho |
 | 02 · Variables por cuenta y matriz de línea base | Hecho; cifras por actualizar tras la revisión técnica |
 | 03 · XGBoost frente a la matriz | Hecho; cifras por actualizar tras la revisión técnica |
-| 03b · Controles de validez (etiquetas permutadas, ablación, cuentas no vistas, calentamiento, igual información, incertidumbre, capacidad, estabilidad por tipología). Versión 03b.1 tras la tercera auditoría | En revisión |
+| 03b · Controles de validez (etiquetas permutadas, ablación, cuentas no vistas, calentamiento, igual información, incertidumbre, capacidad, estabilidad por tipología). Versión 03b.1 tras la tercera auditoría | Hecho |
 | 04 · Explicabilidad con SHAP | Pendiente |
 
 ## Datos
@@ -67,7 +67,7 @@ reports/03b1_notas_implementacion.md  cambios del 03b.1, equivalencias verificad
 - **Producto y canal se confunden.** Ambos salen de la misma columna (tipo de pago), por eso se tratan como un solo factor.
 - **Unidad de evaluación.** Se evalúan transacciones, no casos ni cuentas: varias alertas pueden pertenecer a un mismo caso.
 - **Cuentas nuevas no evaluables.** En junio 2023 ninguna transacción ilícita proviene de un emisor no visto antes de junio, así que el desempeño en cuentas nuevas no se puede medir con SAML-D. Puede ser una regla del generador que el modelo aprovecha a través de las variables de actividad (cuaderno 03b, B.3b).
-- **Comparación asimétrica.** XGBoost recibe 22 variables y la matriz 4 factores: la diferencia mezcla información, representación y algoritmo. El cuaderno 03b intenta separarla con modelos que cambian una sola cosa a la vez (ver sus conclusiones).
+- **Comparación asimétrica.** XGBoost recibe 22 variables y la matriz 4 factores: la diferencia mezcla información, representación y algoritmo. El cuaderno 03b la separa con modelos que cambian una sola cosa a la vez: con los mismos 4 factores el algoritmo aporta poco; con las 22 variables, una logística llega a 0,10, un modelo aditivo no lineal a 0,41 y uno con interacciones de a pares a 0,72 (93 % de XGBoost completo).
 - **Lavado por comercio exterior.** Over-Invoicing tiene solo 54 casos: no alcanza para un análisis específico de esa tipología.
 
 ## Cómo correrlo
