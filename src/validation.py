@@ -78,23 +78,42 @@ def _h(*parts) -> str:
 def code_sha256() -> dict:
     """Huella de los módulos que determinan el entrenamiento."""
     return {f: hashlib.sha256((ROOT / "src" / f).read_bytes()).hexdigest()[:16]
-            for f in ("data.py", "features.py", "model.py")}
+            for f in ("data.py", "features.py", "model.py", "validation.py")}
+
+
+def columns_sha256(X: pd.DataFrame, cols: list[str]) -> list:
+    """Huella de los valores, el tipo y el orden de las columnas que usa un modelo.
+    Cubre variables creadas en un cuaderno, que no pasan por features.py."""
+    out = []
+    for c in cols:
+        s = X[c]
+        if isinstance(s.dtype, pd.CategoricalDtype):
+            v = np.ascontiguousarray(s.cat.codes.to_numpy())
+            extra = list(map(str, s.cat.categories))
+        else:
+            v = np.ascontiguousarray(s.to_numpy())
+            extra = None
+        h = hashlib.sha256(str(s.dtype).encode() + v.tobytes() + json.dumps(extra).encode()).hexdigest()[:16]
+        out.append([c, str(s.dtype), h])
+    return out
 
 
 class Context:
     """Lo común a todas las corridas de una ejecución: datos, huella del dataset y
     de las variables, y el manifiesto que se va llenando."""
 
-    def __init__(self, X: pd.DataFrame, y: np.ndarray, m: dict, data_fingerprint: dict):
+    def __init__(self, X: pd.DataFrame, y: np.ndarray, m: dict, data_fingerprint: dict,
+                 manifest_path: Path | None = None):
         self.X, self.y, self.m = X, np.asarray(y), m
+        self.manifest_path = RUN_MANIFEST if manifest_path is None else Path(manifest_path)
         self.data_fp = {**data_fingerprint, "codigo": code_sha256(),
                         "xgboost": xgb.__version__, "filas": len(X)}
         self.manifest = {"datos": self.data_fp, "python": platform.python_version(),
                          "corridas": {}}
 
     def save_manifest(self):
-        RUN_MANIFEST.parent.mkdir(parents=True, exist_ok=True)
-        RUN_MANIFEST.write_text(json.dumps(self.manifest, indent=1, ensure_ascii=False))
+        self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        self.manifest_path.write_text(json.dumps(self.manifest, indent=1, ensure_ascii=False))
 
 
 def run_xgb(ctx: Context, name: str, cols: list[str], *, m: dict | None = None,
@@ -112,7 +131,7 @@ def run_xgb(ctx: Context, name: str, cols: list[str], *, m: dict | None = None,
     p = {**FAST_PARAMS, **(params or {})}
     yf = y[m["fit"]] if y_fit is None else np.asarray(y_fit)
     ye = y[m["es"]] if y_es is None else np.asarray(y_es)
-    fp = _h(ctx.data_fp, list(cols), p, rounds, early, fixed_rounds,
+    fp = _h(ctx.data_fp, columns_sha256(X, list(cols)), p, rounds, early, fixed_rounds,
             m["fit"], m["es"], m["eval"], yf.astype("int8"), ye.astype("int8"))
 
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -131,17 +150,24 @@ def run_xgb(ctx: Context, name: str, cols: list[str], *, m: dict | None = None,
         n_used = fixed_rounds
     else:
         des = xgb.QuantileDMatrix(X.loc[m["es"], cols], ye, enable_categorical=True, ref=dtr)
+        hist = {}
         b = xgb.train(p, dtr, num_boost_round=rounds, evals=[(des, "mayo")],
-                      early_stopping_rounds=early, verbose_eval=False)
+                      early_stopping_rounds=early, verbose_eval=False, evals_result=hist)
         n_used = b.best_iteration + 1
+        curve = next(iter(hist["mayo"].values()))
+        trayectoria = {str(i + 1): round(float(curve[i]), 5) for i in range(0, len(curve), 50)}
     dev = xgb.DMatrix(X.loc[m["eval"], cols], enable_categorical=True)
     s = b.predict(dev, iteration_range=(0, n_used)).astype("float32")
-    meta = {"huella": fp, "arboles_usados": int(n_used), "tope_de_arboles": fixed_rounds or rounds,
-            "llego_al_tope": bool(n_used >= (fixed_rounds or rounds)),
+    n_trained = b.num_boosted_rounds()
+    meta = {"huella": fp, "arboles_usados": int(n_used), "arboles_entrenados": int(n_trained),
+            "tope_de_arboles": fixed_rounds or rounds,
+            "llego_al_tope": bool(n_trained >= (fixed_rounds or rounds)),
             "minutos": round((time.time() - t0) / 60, 2), "variables": list(cols),
             "parametros": {k: p[k] for k in ("max_depth", "learning_rate") if k in p}
                           | ({"interaction_constraints": p["interaction_constraints"]}
                              if "interaction_constraints" in p else {})}
+    if fixed_rounds is None:
+        meta["metrica_mayo_cada_50_arboles"] = trayectoria
     if save_model:
         MODELS.mkdir(exist_ok=True)
         bt = b[:n_used]                       # solo los árboles que se usan al predecir
@@ -155,8 +181,8 @@ def run_xgb(ctx: Context, name: str, cols: list[str], *, m: dict | None = None,
     np.save(f_scores, s)
     f_meta.write_text(json.dumps(meta, ensure_ascii=False))
     ctx.manifest["corridas"][name] = meta
-    tope = " (llegó al tope de árboles)" if meta["llego_al_tope"] else ""
-    print(f"{name}: {meta['minutos']} min, {n_used} árboles{tope}")
+    tope = " (entrenó hasta el tope: puede estar subestimado)" if meta["llego_al_tope"] and fixed_rounds is None else ""
+    print(f"{name}: {meta['minutos']} min, {n_used} árboles usados de {n_trained} entrenados{tope}")
     return s
 
 

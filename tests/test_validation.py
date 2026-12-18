@@ -73,6 +73,15 @@ def test_cache_firmada_reentrena_si_cambia_la_configuracion(tmp_path, monkeypatc
     V.run_xgb(ctx, "t", ["a", "b"], rounds=20, early=5, y_fit=yp,
               params={"interaction_constraints": [["a"], ["b"]]})     # otros parámetros: reentrena
     assert (tmp_path / "t.json").read_text() != meta3
+    meta4 = (tmp_path / "t.json").read_text()
+    X["b"] = X["b"] * 2                                                 # mismos nombres, otros valores: reentrena
+    V.run_xgb(ctx, "t", ["a", "b"], rounds=20, early=5, y_fit=yp,
+              params={"interaction_constraints": [["a"], ["b"]]})
+    assert (tmp_path / "t.json").read_text() != meta4
+    import json as _j
+    m5 = _j.loads((tmp_path / "t.json").read_text())
+    assert m5["arboles_entrenados"] >= m5["arboles_usados"]
+    assert m5["llego_al_tope"] == (m5["arboles_entrenados"] >= 20)
 
 
 def test_nulo_rapido_igual_al_calculo_completo(small):
