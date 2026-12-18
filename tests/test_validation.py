@@ -122,3 +122,33 @@ def test_nulo_rapido_misma_distribucion_que_el_original(small):
         orig_dia.append(E.ap(s, y=yp))
     assert ks_2samp(orig_global, E.permutation_null(s, 400, seed=1)).pvalue > 0.01
     assert ks_2samp(np.array(orig_dia), E.permutation_null(s, 400, seed=2, by_day=True)).pvalue > 0.01
+
+
+def test_ci_level_and_contrast():
+    from src.validation import ci_bounds
+    x = np.arange(10001, dtype=float)
+    assert np.allclose(ci_bounds(x, 0.99), (50.0, 9950.0))
+    assert np.allclose(ci_bounds(x, 0.95), (250.0, 9750.0))
+    rng = np.random.default_rng(1)
+    n, D = 6000, 30
+    day = np.repeat(np.arange(D), n // D)
+    y = (rng.random(n) < 0.05).astype(int)
+    s1 = y + rng.normal(0, 0.8, n); s2 = y + rng.normal(0, 1.5, n)
+    ev = V.Evaluator(y, day)
+    W = ev.boot_weights(500, block=3, seed=0)
+    c = ev.contrast([(s1, 1.0), (s2, -1.0)], W, 0.99)
+    assert abs(c["estimación"] - (ev.ap(s1) - ev.ap(s2))) < 1e-12
+    d = ev.ap_boot(s1, W) - ev.ap_boot(s2, W)
+    assert np.isclose(c["inf"], np.percentile(d, 0.5))
+    c2 = ev.contrast([(s1, 1.0), (s2, -0.9)], W, 0.99)
+    assert c2["estimación"] > c["estimación"]
+
+
+def test_masks_custom_cuts():
+    from src.validation import masks
+    ts = pd.Series(pd.date_range("2022-10-07", "2023-08-23 23:00", freq="6h"))
+    m = masks(ts, 30, "2023-06-01", "2023-07-01", "2023-08-24")
+    assert ts[m["eval"]].min() == pd.Timestamp("2023-07-01")
+    assert ts[m["eval"]].max() == pd.Timestamp("2023-08-23 18:00")
+    assert ts[m["es"]].dt.month.unique().tolist() == [6]
+    assert not (m["fit"] & m["es"]).any() and not (m["es"] & m["eval"]).any()

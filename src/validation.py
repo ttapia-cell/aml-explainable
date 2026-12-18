@@ -40,15 +40,20 @@ EVAL_END = pd.Timestamp("2023-07-01")   # evaluación de los controles: junio (d
 # julio y agosto NO se usan en el 03b
 
 
-def masks(ts: pd.Series, warmup_days: int = 30) -> dict:
+def masks(ts: pd.Series, warmup_days: int = 30, fit_end=None, es_end=None,
+          eval_end=None) -> dict:
     """warmup_days: días iniciales EXCLUIDOS del ajuste (sus filas no se usan para
-    entrenar). Las variables de historial se calculan igual con todo el dataset."""
+    entrenar). Las variables de historial se calculan igual con todo el dataset.
+    fit_end / es_end / eval_end: cortes superiores EXCLUSIVOS; por defecto, los del 03b."""
     t = ts.to_numpy()
+    fe = np.datetime64(pd.Timestamp(fit_end or FIT_END))
+    ee = np.datetime64(pd.Timestamp(es_end or ES_END))
+    ve = np.datetime64(pd.Timestamp(eval_end or EVAL_END))
     fit_start = np.datetime64(DATA_START + pd.Timedelta(days=warmup_days))
     return {
-        "fit": (t >= fit_start) & (t < np.datetime64(FIT_END)),
-        "es": (t >= np.datetime64(FIT_END)) & (t < np.datetime64(ES_END)),
-        "eval": (t >= np.datetime64(ES_END)) & (t < np.datetime64(EVAL_END)),
+        "fit": (t >= fit_start) & (t < fe),
+        "es": (t >= fe) & (t < ee),
+        "eval": (t >= ee) & (t < ve),
     }
 
 
@@ -120,12 +125,15 @@ def run_xgb(ctx: Context, name: str, cols: list[str], *, m: dict | None = None,
             y_fit: np.ndarray | None = None, y_es: np.ndarray | None = None,
             params: dict | None = None, rounds: int = FAST_ROUNDS,
             early: int | None = FAST_EARLY, fixed_rounds: int | None = None,
-            save_model: bool = False) -> np.ndarray:
+            save_model: bool = False, tag: str = "03b") -> np.ndarray:
     """Entrena XGBoost y devuelve los puntajes del período de evaluación.
 
     y_fit / y_es: etiquetas alternativas de ajuste / parada temprana (controles
     negativos). fixed_rounds: entrena exactamente ese número de árboles, sin
-    parada temprana. La caché se usa solo si la huella coincide."""
+    parada temprana. La caché se usa solo si la huella coincide.
+    tag: prefijo de modelos y subcarpeta de caché. "03b" conserva las rutas
+    originales; cualquier otro valor (p. ej. "07") usa rutas propias y no puede
+    sobrescribir los resultados de junio."""
     m = ctx.m if m is None else m
     X, y = ctx.X, ctx.y
     p = {**FAST_PARAMS, **(params or {})}
@@ -134,11 +142,13 @@ def run_xgb(ctx: Context, name: str, cols: list[str], *, m: dict | None = None,
     fp = _h(ctx.data_fp, columns_sha256(X, list(cols)), p, rounds, early, fixed_rounds,
             m["fit"], m["es"], m["eval"], yf.astype("int8"), ye.astype("int8"))
 
-    CACHE.mkdir(parents=True, exist_ok=True)
-    f_scores, f_meta = CACHE / f"{name}.npy", CACHE / f"{name}.json"
+    cdir = CACHE if tag == "03b" else CACHE.parent / tag
+    cdir.mkdir(parents=True, exist_ok=True)
+    f_scores, f_meta = cdir / f"{name}.npy", cdir / f"{name}.json"
+    f_model = MODELS / f"{tag}_{name}.json"
     if f_scores.exists() and f_meta.exists():
         meta = json.loads(f_meta.read_text())
-        if meta.get("huella") == fp and (not save_model or (MODELS / f"03b_{name}.json").exists()):
+        if meta.get("huella") == fp and (not save_model or f_model.exists()):
             ctx.manifest["corridas"][name] = meta
             return np.load(f_scores)
         print(f"{name}: la caché no corresponde a esta configuración; se reentrena.")
@@ -167,11 +177,12 @@ def run_xgb(ctx: Context, name: str, cols: list[str], *, m: dict | None = None,
                           | ({"interaction_constraints": p["interaction_constraints"]}
                              if "interaction_constraints" in p else {})}
     if fixed_rounds is None:
-        meta["metrica_mayo_cada_50_arboles"] = trayectoria
+        meta["metrica_mayo_cada_50_arboles" if tag == "03b"
+             else "metrica_parada_cada_50_arboles"] = trayectoria
     if save_model:
         MODELS.mkdir(exist_ok=True)
         bt = b[:n_used]                       # solo los árboles que se usan al predecir
-        path = MODELS / f"03b_{name}.json"
+        path = f_model
         bt.save_model(path)
         chk = xgb.Booster(model_file=str(path)).predict(dev).astype("float32")
         meta["modelo"] = str(path.relative_to(ROOT))
@@ -305,9 +316,11 @@ class Evaluator:
         return W
 
     def summary(self, scores: dict, k: int = 100, n_boot: int = 1000, block: int = 1,
-                seed: int = 0) -> pd.DataFrame:
-        """Estimación puntual e IC 95 % (percentiles) para AP y métricas con k alertas/día."""
-        W = self.boot_weights(n_boot, block, seed)
+                seed: int = 0, level: float = 0.95, W: np.ndarray | None = None) -> pd.DataFrame:
+        """Estimación puntual e IC (percentiles, nivel `level`) para AP y métricas con k
+        alertas/día. W: réplicas ya generadas (para compartirlas entre análisis)."""
+        W = self.boot_weights(n_boot, block, seed) if W is None else W
+        L = f"IC{round(level * 100):d}"
         prev = self.y.mean()
         rows = []
         for name, s in scores.items():
@@ -316,18 +329,18 @@ class Evaluator:
             ap_b = self.ap_boot(s, W)
             op0 = self.ops(tp_d, al_d, pos_d)
             op_b = pd.DataFrame([self.ops(tp_d, al_d, pos_d, w) for w in W])
-            r = {"modelo": name, "AP": ap0, "AP IC95": _ci(ap_b), "AP / prevalencia": ap0 / prev}
+            r = {"modelo": name, "AP": ap0, f"AP {L}": _ci(ap_b, level), "AP / prevalencia": ap0 / prev}
             for m_ in ("recall", "precisión", "riesgo residual"):
                 r[f"{m_}@{k}"] = op0[m_]
-                r[f"{m_}@{k} IC95"] = _ci(op_b[m_].to_numpy())
+                r[f"{m_}@{k} {L}"] = _ci(op_b[m_].to_numpy(), level)
             rows.append(r)
         return pd.DataFrame(rows).set_index("modelo")
 
     def paired_diff(self, s_a, s_b, k: int = 100, n_boot: int = 1000, block: int = 1,
-                    seed: int = 0) -> dict:
+                    seed: int = 0, W: np.ndarray | None = None) -> dict:
         """Diferencias a − b de AP y de recall@k con IC 95 % pareado (mismas réplicas).
         La diferencia de riesgo residual es la de recall con signo cambiado."""
-        W = self.boot_weights(n_boot, block, seed)
+        W = self.boot_weights(n_boot, block, seed) if W is None else W
         d_ap = self.ap_boot(s_a, W) - self.ap_boot(s_b, W)
         ca, cb = self.daily_counts(s_a, k), self.daily_counts(s_b, k)
         d_rec = np.array([self.ops(*ca[:3], w)["recall"] - self.ops(*cb[:3], w)["recall"] for w in W])
@@ -335,6 +348,16 @@ class Evaluator:
                 f"Δ recall@{k}": self.ops(*ca[:3])["recall"] - self.ops(*cb[:3])["recall"],
                 f"Δ recall@{k} IC95": _ci(d_rec),
                 "IC de Δ AP excluye 0": bool(np.percentile(d_ap, 2.5) > 0 or np.percentile(d_ap, 97.5) < 0)}
+
+    def contrast(self, terms: list, W: np.ndarray, level: float = 0.99) -> dict:
+        """Contraste lineal de AP, sum(c_i * AP(s_i)), con IC pareado (mismas réplicas W).
+        terms: lista de (puntaje, coeficiente). Devuelve valores SIN redondear;
+        las decisiones del protocolo se toman con "inf"."""
+        est = sum(c * self.ap(s) for s, c in terms)
+        boot = sum(c * self.ap_boot(s, W) for s, c in terms)
+        lo, hi = ci_bounds(boot, level)
+        return {"estimación": float(est), "inf": lo, "sup": hi, "nivel": level,
+                "réplicas": int(np.isfinite(boot).sum())}
 
     def permutation_null(self, score, n_perm: int = 1000, seed: int = 0,
                          by_day: bool = False) -> np.ndarray:
@@ -427,10 +450,17 @@ class Evaluator:
         return curve, pd.DataFrame(rows).set_index("α")
 
 
-def _ci(x) -> str:
+def ci_bounds(x, level: float = 0.95) -> tuple[float, float]:
+    """Percentiles bilaterales del nivel pedido (0,99 → 0,5 y 99,5), sin redondear."""
     x = np.asarray(x, dtype=float)
     x = x[~np.isnan(x)]
     if len(x) == 0:
-        return "—"
-    lo, hi = np.percentile(x, [2.5, 97.5])
-    return f"[{lo:.4f}, {hi:.4f}]"
+        return float("nan"), float("nan")
+    a = (1 - level) / 2 * 100
+    lo, hi = np.percentile(x, [a, 100 - a])
+    return float(lo), float(hi)
+
+
+def _ci(x, level: float = 0.95) -> str:
+    lo, hi = ci_bounds(x, level)
+    return "—" if np.isnan(lo) else f"[{lo:.4f}, {hi:.4f}]"

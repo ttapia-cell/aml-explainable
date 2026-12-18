@@ -145,7 +145,7 @@ def alert_stats(y, score, day, k: int = 100) -> dict:
             f"precisión@{k}/día": float(y[sel].mean())}
 
 
-def fit_data_weights(levels_train: pd.DataFrame, y_train) -> np.ndarray:
+def fit_data_weights(levels_train: pd.DataFrame, y_train, strict: bool = False) -> np.ndarray:
     """Pesos de la matriz por regresión logística RESTRINGIDA a pesos no negativos.
 
     Se optimiza directamente la verosimilitud con la restricción w >= 0 (el
@@ -172,6 +172,11 @@ def fit_data_weights(levels_train: pd.DataFrame, y_train) -> np.ndarray:
     theta0 = np.r_[np.log(p0 / (1 - p0)), np.zeros(len(FACTORS))]
     bounds = [(None, None)] + [(0, None)] * len(FACTORS)
     res = minimize(nll, theta0, jac=grad, method="L-BFGS-B", bounds=bounds)
+    if not res.success:
+        if strict:
+            raise RuntimeError(f"fit_data_weights no convergió: {res.message}")
+        import warnings
+        warnings.warn(f"fit_data_weights no convergió: {res.message}")
     w = np.clip(res.x[1:], 0, None)
     return w / w.sum() if w.sum() > 0 else EQUAL_WEIGHTS
 

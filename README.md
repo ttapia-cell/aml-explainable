@@ -2,7 +2,7 @@
 
 **Problema de negocio.** Los sistemas de monitoreo transaccional basados en reglas generan muchísimas alertas, y la gran mayoría son falsos positivos. Los equipos de cumplimiento gastan su capacidad revisando casos que no son lavado, mientras los patrones complejos pasan sin detectar.
 
-**Qué hace este proyecto.** Compara una matriz de riesgo simplificada, inspirada en el enfoque basado en riesgos del GAFI, contra XGBoost para priorizar alertas con un presupuesto fijo de revisión. Además audita de dónde sale el desempeño en SAML-D: historial de cuentas, interacciones y la actividad de las cuentas antes de lavar (cuadernos 04 a 06b). La explicación con SHAP queda para después de la evaluación confirmatoria.
+**Qué hace este proyecto.** Compara una matriz de riesgo simplificada, inspirada en el enfoque basado en riesgos del GAFI, contra XGBoost para priorizar alertas con un presupuesto fijo de revisión. Además audita de dónde sale el desempeño en SAML-D: historial de cuentas, interacciones y la actividad de las cuentas antes de lavar (cuadernos 04 a 06b). La contribución principal es la **auditoría de las fuentes de desempeño de un benchmark sintético**, no una superioridad general de XGBoost sobre las matrices de riesgo. La explicación con SHAP queda para después del cuaderno 07.
 
 **Pregunta central.** Con un presupuesto fijo de alertas que el equipo puede revisar al día, ¿cuánto lavado adicional se captura con un modelo frente a una matriz de factores, y de dónde viene esa diferencia?
 
@@ -18,8 +18,8 @@
 | 05 · Comparación con Oni (2026) bajo el mismo protocolo; modelo aditivo; prueba del clasificador | Hecho |
 | 06 · Prueba del clasificador con volumen controlado | Hecho (control de V1–V3 fallido; ver 06b) |
 | 06b · Control corregido por permutación dentro de celdas (protocolo registrado antes) | Hecho |
-| Protocolo congelado para julio y agosto | En auditoría (`reports/protocolo_congelado.md`) |
-| 07 · Evaluación confirmatoria (julio y agosto) | Pendiente |
+| Protocolo del 07 (v2, tras la auditoría final: 84/100, congelar con cambios) | Por fijar (`reports/protocolo_congelado.md`) |
+| 07 · Validación temporal adicional con protocolo fijado antes de ejecutar (julio y agosto) | Pendiente |
 | SHAP | Después del 07 |
 
 ## Datos
@@ -50,7 +50,7 @@ notebooks/05_comparacion_oni  predictores de Oni (2026), etiquetas previas, mode
 notebooks/06_clasificador_controlado  prueba del clasificador emparejada por volumen y antigüedad
 notebooks/06b_control_permutacion  control por permutación dentro de celdas
 reports/06b_protocolo.md    protocolo del 06b, registrado antes de ejecutarlo
-reports/protocolo_congelado.md  protocolo de la evaluación confirmatoria de julio y agosto
+reports/protocolo_congelado.md  protocolo del cuaderno 07 (julio y agosto)
 tests/test_features.py      pruebas: solo pasado, transacciones simultáneas, invariancia al futuro, alineación
 tests/test_validation.py    pruebas: AP contra sklearn, bootstrap vectorizado, caché firmada, curva de capacidad
 tests/make_sample.py        muestra sintética para pruebas
@@ -66,20 +66,20 @@ reports/03b1_notas_implementacion.md  cambios del 03b.1, equivalencias verificad
 - **Sin la etiqueta ni la tipología como variables.** `Laundering_type` solo se usa para interpretar resultados. Tampoco entran números de cuenta ni fechas.
 - **Validación temporal.** Cuaderno 03 y anteriores: entrenamiento hasta mayo de 2023, validación en junio, prueba en julio y agosto. Cuadernos 03b a 06b: ajuste del 6-nov-2022 al 30-abr-2023, parada temprana en mayo, evaluación en junio (conjunto de desarrollo). Julio y agosto quedan reservados para una sola evaluación con el protocolo congelado.
 - **Métricas para el desbalance.** Average Precision (AP) de scikit-learn y exhaustividad y precisión con 100 y 500 alertas por día. La parada temprana de XGBoost usa su `aucpr`, que integra la curva de otra forma.
-- **Monto en unidades del simulador.** En las 13 monedas de pago, la mediana del monto está entre 0,99 y 1,25 veces la mediana global (cuaderno 01, sección 3b). Eso es compatible con una unidad común, pero no lo demuestra: el simulador podría generar montos parecidos y asignar la moneda después. `Amount` se trata como "unidades del simulador" y no se atribuye significado económico a sumas entre monedas. Quitar todas las variables de monto no cambia el desempeño (cuaderno 03b).
+- **Monto en unidades del simulador.** En las 13 monedas de pago, la mediana del monto está entre 0,99 y 1,25 veces la mediana global (cuaderno 01, sección 3b). Eso es compatible con una unidad común, pero no lo demuestra: el simulador podría generar montos parecidos y asignar la moneda después. `Amount` se trata como "unidades del simulador" y no se atribuye significado económico a sumas entre monedas. Quitar todas las variables de monto no produce una pérdida concluyente de AP en junio (cuaderno 03b); eso no demuestra que no tengan efecto.
 - **Alertas en lote diario.** Se simula un proceso al cierre del día: se puntúan todas las operaciones del día y se revisan las k más altas. No representa alertas en tiempo real.
 - **Matriz de línea base.** Cuatro factores (cliente, producto/canal, geografía, transaccionalidad) con niveles 1-3 fijados a priori. Es de diseño propio: ni el GAFI ni la norma ecuatoriana fijan factores, escalas, cortes ni pesos. El factor geográfico usa la lista gris del GAFI **vigente en la fecha de cada transacción**. Los pesos se evalúan con pesos iguales, con una regresión logística restringida a pesos no negativos y con 300 combinaciones aleatorias.
 
 ## Limitaciones
 
 - **Datos sintéticos.** SAML-D sale de un simulador basado en agentes y tipologías. El modelo puede aprender firmas del generador; un buen desempeño aquí no garantiza el mismo desempeño con datos reales de un banco.
-- **Prueba no independiente del diseño.** La exploración del cuaderno 01 usó el dataset completo, incluidos los meses de prueba, y orientó el diseño de variables. La prueba es independiente del entrenamiento del modelo, pero no de las decisiones del proyecto. Además, junio se usó en tres rondas de auditoría para diseñar controles y reglas: es un conjunto de **desarrollo**. Julio y agosto se usarán una sola vez con el protocolo congelado, como validación temporal adicional. Con una sola realización del simulador no hay un conjunto confirmatorio.
+- **Prueba no independiente del diseño.** La exploración del cuaderno 01 usó el dataset completo, incluidos los meses de prueba, y orientó el diseño de variables. La prueba es independiente del entrenamiento del modelo, pero no de las decisiones del proyecto. Además, junio se usó en tres rondas de auditoría para diseñar controles y reglas: es un conjunto de **desarrollo**. Julio y agosto ya se usaron en los cuadernos 01, 03 y 04; se usarán una sola vez con el protocolo del 07, como validación temporal adicional, no como confirmación independiente. Con una sola realización del simulador no hay un conjunto confirmatorio.
 - **Sin información del cliente.** SAML-D no trae condición de PEP, actividad económica, nacionalidad ni perfil declarado. El factor cliente se aproxima con la antigüedad de la cuenta dentro del dataset.
 - **Producto y canal se confunden.** Ambos salen de la misma columna (tipo de pago), por eso se tratan como un solo factor.
 - **Unidad de evaluación.** Se evalúan transacciones, no casos ni cuentas: varias alertas pueden pertenecer a un mismo caso.
-- **Cuentas nuevas no evaluables.** En junio 2023 ninguna transacción ilícita proviene de un emisor no visto antes de junio, así que el desempeño en cuentas nuevas no se puede medir con SAML-D. Puede ser una regla del generador que el modelo aprovecha a través de las variables de actividad (cuaderno 03b, B.3b).
+- **Cuentas nuevas no evaluables.** En junio 2023 ninguna transacción ilícita proviene de un emisor no visto antes de junio, así que el desempeño en cuentas nuevas no se puede medir con ese mes; no se generaliza a todo el dataset. Puede ser una regla del generador que el modelo aprovecha a través de las variables de actividad (cuaderno 03b, B.3b).
 - **Comparación asimétrica.** XGBoost recibe 22 variables y la matriz 4 factores: la diferencia mezcla información, representación y algoritmo. El cuaderno 03b la separa con modelos que cambian una sola cosa a la vez: con los mismos 4 factores el algoritmo aporta poco; con las 22 variables, una logística llega a 0,10, un modelo aditivo no lineal a 0,41 y uno con interacciones de a pares a 0,72 (93 % de XGBoost completo).
-- **Lavado por comercio exterior.** Over-Invoicing tiene solo 54 casos: no alcanza para un análisis específico de esa tipología.
+- **Lavado por comercio exterior.** Over-Invoicing tiene solo 54 transacciones ilícitas en todo el dataset (6 en junio): no alcanza para un análisis específico de esa tipología.
 
 ## Cómo correrlo
 
