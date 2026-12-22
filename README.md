@@ -18,8 +18,8 @@
 | 05 · Comparación con Oni (2026) bajo el mismo protocolo; modelo aditivo; prueba del clasificador | Hecho |
 | 06 · Prueba del clasificador con volumen controlado | Hecho (control de V1–V3 fallido; ver 06b) |
 | 06b · Control corregido por permutación dentro de celdas (protocolo registrado antes) | Hecho |
-| Protocolo del 07 (v2, tras la auditoría final: 84/100, congelar con cambios) | Por fijar (`reports/protocolo_congelado.md`) |
-| 07 · Validación temporal adicional con protocolo fijado antes de ejecutar (julio y agosto) | Pendiente |
+| Protocolo del 07 (v2, tras la auditoría final: 84/100) | Fijado: etiqueta `protocolo-07` (`2c3a2ba`) |
+| 07 · Validación temporal adicional con protocolo fijado antes de ejecutar (julio y agosto) | Hecho: H1–H5 cumplen el criterio; control negativo en ámbar; H4 en el límite |
 | SHAP | Después del 07 |
 
 ## Datos
@@ -51,6 +51,8 @@ notebooks/06_clasificador_controlado  prueba del clasificador emparejada por vol
 notebooks/06b_control_permutacion  control por permutación dentro de celdas
 reports/06b_protocolo.md    protocolo del 06b, registrado antes de ejecutarlo
 reports/protocolo_congelado.md  protocolo del cuaderno 07 (julio y agosto)
+notebooks/07_confirmatoria  validación temporal adicional en julio y agosto
+reports/07_resultados.json  resultados del 07, sin redondear
 tests/test_features.py      pruebas: solo pasado, transacciones simultáneas, invariancia al futuro, alineación
 tests/test_validation.py    pruebas: AP contra sklearn, bootstrap vectorizado, caché firmada, curva de capacidad
 tests/make_sample.py        muestra sintética para pruebas
@@ -64,7 +66,7 @@ reports/03b1_notas_implementacion.md  cambios del 03b.1, equivalencias verificad
 - **Alineación verificada.** El archivo de variables guarda fecha, emisor, receptor y monto de cada fila, y un manifiesto con la huella SHA-256 del dataset fuente y del código que las calcula. Al leerlas se comprueba todo antes de usarlas; si algo cambió, se recalculan.
 - **Caché firmada.** Cada modelo del cuaderno 03b guarda una huella de lo que lo determina (dataset, código, columnas, etiquetas, cortes, hiperparámetros); un resultado solo se reutiliza si la huella coincide.
 - **Sin la etiqueta ni la tipología como variables.** `Laundering_type` solo se usa para interpretar resultados. Tampoco entran números de cuenta ni fechas.
-- **Validación temporal.** Cuaderno 03 y anteriores: entrenamiento hasta mayo de 2023, validación en junio, prueba en julio y agosto. Cuadernos 03b a 06b: ajuste del 6-nov-2022 al 30-abr-2023, parada temprana en mayo, evaluación en junio (conjunto de desarrollo). Julio y agosto quedan reservados para una sola evaluación con el protocolo congelado.
+- **Validación temporal.** Cuaderno 03 y anteriores: entrenamiento hasta mayo de 2023, validación en junio, prueba en julio y agosto. Cuadernos 03b a 06b: ajuste del 6-nov-2022 al 30-abr-2023, parada temprana en mayo, evaluación en junio (conjunto de desarrollo). Cuaderno 07: ajuste del 6-nov-2022 al 31-may-2023, parada temprana en junio, evaluación única en julio y agosto con el protocolo fijado.
 - **Métricas para el desbalance.** Average Precision (AP) de scikit-learn y exhaustividad y precisión con 100 y 500 alertas por día. La parada temprana de XGBoost usa su `aucpr`, que integra la curva de otra forma.
 - **Monto en unidades del simulador.** En las 13 monedas de pago, la mediana del monto está entre 0,99 y 1,25 veces la mediana global (cuaderno 01, sección 3b). Eso es compatible con una unidad común, pero no lo demuestra: el simulador podría generar montos parecidos y asignar la moneda después. `Amount` se trata como "unidades del simulador" y no se atribuye significado económico a sumas entre monedas. Quitar todas las variables de monto no produce una pérdida concluyente de AP en junio (cuaderno 03b); eso no demuestra que no tengan efecto.
 - **Alertas en lote diario.** Se simula un proceso al cierre del día: se puntúan todas las operaciones del día y se revisan las k más altas. No representa alertas en tiempo real.
@@ -73,7 +75,7 @@ reports/03b1_notas_implementacion.md  cambios del 03b.1, equivalencias verificad
 ## Limitaciones
 
 - **Datos sintéticos.** SAML-D sale de un simulador basado en agentes y tipologías. El modelo puede aprender firmas del generador; un buen desempeño aquí no garantiza el mismo desempeño con datos reales de un banco.
-- **Prueba no independiente del diseño.** La exploración del cuaderno 01 usó el dataset completo, incluidos los meses de prueba, y orientó el diseño de variables. La prueba es independiente del entrenamiento del modelo, pero no de las decisiones del proyecto. Además, junio se usó en tres rondas de auditoría para diseñar controles y reglas: es un conjunto de **desarrollo**. Julio y agosto ya se usaron en los cuadernos 01, 03 y 04; se usarán una sola vez con el protocolo del 07, como validación temporal adicional, no como confirmación independiente. Con una sola realización del simulador no hay un conjunto confirmatorio.
+- **Prueba no independiente del diseño.** La exploración del cuaderno 01 usó el dataset completo, incluidos los meses de prueba, y orientó el diseño de variables. La prueba es independiente del entrenamiento del modelo, pero no de las decisiones del proyecto. Además, junio se usó en tres rondas de auditoría para diseñar controles y reglas: es un conjunto de **desarrollo**. Julio y agosto ya se usaron en los cuadernos 01, 03 y 04; se usaron una sola vez con el protocolo del 07, como validación temporal adicional, no como confirmación independiente. Con una sola realización del simulador no hay un conjunto confirmatorio.
 - **Sin información del cliente.** SAML-D no trae condición de PEP, actividad económica, nacionalidad ni perfil declarado. El factor cliente se aproxima con la antigüedad de la cuenta dentro del dataset.
 - **Producto y canal se confunden.** Ambos salen de la misma columna (tipo de pago), por eso se tratan como un solo factor.
 - **Unidad de evaluación.** Se evalúan transacciones, no casos ni cuentas: varias alertas pueden pertenecer a un mismo caso.
