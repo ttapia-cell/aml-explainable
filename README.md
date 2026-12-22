@@ -19,7 +19,7 @@
 | 06 · Prueba del clasificador con volumen controlado | Hecho (control de V1–V3 fallido; ver 06b) |
 | 06b · Control corregido por permutación dentro de celdas (protocolo registrado antes) | Hecho |
 | Protocolo del 07 (v2, tras la auditoría final: 84/100) | Fijado: etiqueta `protocolo-07` (`2c3a2ba`) |
-| 07 · Validación temporal adicional con protocolo fijado antes de ejecutar (julio y agosto) | Hecho: H1–H5 cumplen el criterio; control negativo en ámbar; H4 en el límite |
+| 07 · Validación temporal adicional con protocolo fijado antes de ejecutar (julio y agosto) | Hecho: H1, H2, H3 y H5 cumplen los criterios inferenciales; H4, el descriptivo, sin margen; control negativo en ámbar |
 | SHAP | Después del 07 |
 
 ## Datos
