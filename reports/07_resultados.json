@@ -1,0 +1,312 @@
+{
+ "modo_prueba": false,
+ "control_negativo": {
+  "estado": "ámbar",
+  "max_AP_menos_prev": 0.0021114799603256054,
+  "umbral_relativo": 0.07847360336452015,
+  "frac_semillas_p_dia_menor_001": 0.7,
+  "AP_M5": 0.7858990921362021,
+  "prevalencia": 0.0011630584910005703
+ },
+ "M4": {
+  "C": 10.0,
+  "convergio_semilla0": true,
+  "convergio": [
+   true,
+   true,
+   true
+  ],
+  "AP_por_semilla": [
+   0.1360690918021636,
+   0.13592168619333084,
+   0.13624714663353374
+  ]
+ },
+ "X_d1_agoto_presupuesto": false,
+ "contrastes": {
+  "H1 · AP(M5) − AP(M4)": {
+   "estimacion": 0.6498300003340385,
+   "inf99": 0.6149965881985098,
+   "sup99": 0.6841650716126818,
+   "umbral": 0.1,
+   "cumple": true,
+   "inf95": 0.6223165917795556,
+   "sup95": 0.6756752725002336,
+   "inf99_bloque1": 0.6228244465247933,
+   "inf99_bloque7": 0.6073679264618309,
+   "replicas": 10000
+  },
+  "H2a · AP(M5) − AP(X-d1)": {
+   "estimacion": 0.26472698844905185,
+   "inf99": 0.24052214327970958,
+   "sup99": 0.29213305501484826,
+   "umbral": 0.1,
+   "cumple": true,
+   "inf95": 0.24585503757019303,
+   "sup95": 0.2856917830382344,
+   "inf99_bloque1": 0.24174887787164537,
+   "inf99_bloque7": 0.23771396694629243,
+   "replicas": 10000
+  },
+  "H2b · AP(X-d2) − 0,90·AP(M5)": {
+   "estimacion": 0.04774726870588164,
+   "inf99": 0.036255718550948786,
+   "sup99": 0.05619747615770159,
+   "umbral": 0.0,
+   "cumple": true,
+   "inf95": 0.039347702934341415,
+   "sup95": 0.054425180146661076,
+   "inf99_bloque1": 0.03846308307484019,
+   "inf99_bloque7": 0.030470707889612585,
+   "replicas": 10000
+  },
+  "H3a · AP(N22) − AP(O15)": {
+   "estimacion": 0.37558095997315794,
+   "inf99": 0.34780431656172783,
+   "sup99": 0.399873588341753,
+   "umbral": 0.1,
+   "cumple": true,
+   "inf95": 0.35336767876827885,
+   "sup95": 0.39362989890051897,
+   "inf99_bloque1": 0.35275703437018036,
+   "inf99_bloque7": 0.3408321471063626,
+   "replicas": 10000
+  },
+  "H3b · AP(N22) − AP(O17-d30)": {
+   "estimacion": 0.15848994946936945,
+   "inf99": 0.11392301226915999,
+   "sup99": 0.20066380518868396,
+   "umbral": 0.01,
+   "cumple": true,
+   "inf95": 0.1224411805212978,
+   "sup95": 0.1881132071587469,
+   "inf99_bloque1": 0.12482682704291248,
+   "inf99_bloque7": 0.10636776819482996,
+   "replicas": 10000
+  }
+ },
+ "AP": {
+  "M5 / N22": 0.7858990921362021,
+  "M4 logística": 0.1360690918021636,
+  "X-d1": 0.5211721036871503,
+  "X-d2": 0.7550564516284636,
+  "O15": 0.4103181321630442,
+  "O17-d30": 0.6274091426668327,
+  "N24": 0.8755525946833292,
+  "N24-d30": 0.850104096148551
+ },
+ "H4": {
+  "AP_M1b": 0.050545400204048976,
+  "M1b_convergio": true,
+  "combinaciones": 686,
+  "en_banda": 208,
+  "tipologias_rango_20": 3,
+  "tabla": [
+   {
+    "index": "Behavioural_Change_1",
+    "transacciones ilícitas (denominador)": 69,
+    "banda mín": 0.0,
+    "banda máx": 0.13043478260869565,
+    "rango": 0.13043478260869565
+   },
+   {
+    "index": "Behavioural_Change_2",
+    "transacciones ilícitas (denominador)": 67,
+    "banda mín": 0.0,
+    "banda máx": 0.5273631840796019,
+    "rango": 0.5273631840796019
+   },
+   {
+    "index": "Bipartite",
+    "transacciones ilícitas (denominador)": 26,
+    "banda mín": 0.0,
+    "banda máx": 0.07692307692307693,
+    "rango": 0.07692307692307693
+   },
+   {
+    "index": "Cash_Withdrawal",
+    "transacciones ilícitas (denominador)": 249,
+    "banda mín": 0.32797858099062915,
+    "banda máx": 0.5635876840696118,
+    "rango": 0.23560910307898264
+   },
+   {
+    "index": "Cycle",
+    "transacciones ilícitas (denominador)": 49,
+    "banda mín": 0.0,
+    "banda máx": 0.02040816326530612,
+    "rango": 0.02040816326530612
+   },
+   {
+    "index": "Deposit-Send",
+    "transacciones ilícitas (denominador)": 175,
+    "banda mín": 0.07809523809523809,
+    "banda máx": 0.2628571428571429,
+    "rango": 0.1847619047619048
+   },
+   {
+    "index": "Fan_In",
+    "transacciones ilícitas (denominador)": 39,
+    "banda mín": 0.0,
+    "banda máx": 0.017094017094017092,
+    "rango": 0.017094017094017092
+   },
+   {
+    "index": "Fan_Out",
+    "transacciones ilícitas (denominador)": 62,
+    "banda mín": 0.0,
+    "banda máx": 0.04301075268817204,
+    "rango": 0.04301075268817204
+   },
+   {
+    "index": "Gather-Scatter",
+    "transacciones ilícitas (denominador)": 85,
+    "banda mín": 0.0,
+    "banda máx": 0.027450980392156862,
+    "rango": 0.027450980392156862
+   },
+   {
+    "index": "Layered_Fan_In",
+    "transacciones ilícitas (denominador)": 113,
+    "banda mín": 0.0,
+    "banda máx": 0.05309734513274336,
+    "rango": 0.05309734513274336
+   },
+   {
+    "index": "Layered_Fan_Out",
+    "transacciones ilícitas (denominador)": 102,
+    "banda mín": 0.0,
+    "banda máx": 0.032679738562091505,
+    "rango": 0.032679738562091505
+   },
+   {
+    "index": "Over-Invoicing",
+    "transacciones ilícitas (denominador)": 8,
+    "banda mín": 0.0,
+    "banda máx": 0.0,
+    "rango": 0.0
+   },
+   {
+    "index": "Scatter-Gather",
+    "transacciones ilícitas (denominador)": 50,
+    "banda mín": 0.0,
+    "banda máx": 0.03333333333333333,
+    "rango": 0.03333333333333333
+   },
+   {
+    "index": "Single_large",
+    "transacciones ilícitas (denominador)": 35,
+    "banda mín": 0.0,
+    "banda máx": 0.0857142857142857,
+    "rango": 0.0857142857142857
+   },
+   {
+    "index": "Smurfing",
+    "transacciones ilícitas (denominador)": 159,
+    "banda mín": 0.031446540880503145,
+    "banda máx": 0.3228511530398323,
+    "rango": 0.29140461215932917
+   },
+   {
+    "index": "Stacked Bipartite",
+    "transacciones ilícitas (denominador)": 138,
+    "banda mín": 0.0,
+    "banda máx": 0.0,
+    "rango": 0.0
+   },
+   {
+    "index": "Structuring",
+    "transacciones ilícitas (denominador)": 387,
+    "banda mín": 0.0,
+    "banda máx": 0.10852713178294575,
+    "rango": 0.10852713178294575
+   }
+  ]
+ },
+ "H5": {
+  "emisores_A_eval": 392,
+  "emisores_B_eval": 1160,
+  "emisores_A_entrenamiento": 2181,
+  "emisores_B_entrenamiento": 6180,
+  "B_entrenamiento_que_pasan_a_A": 168,
+  "suficiente": true,
+  "motivo_no_evaluable": "",
+  "V5": {
+   "AUC": 0.8009060520760029,
+   "inf99": 0.7697809553093741,
+   "sup99": 0.8308336014989379,
+   "inf95": 0.7776763647708538,
+   "sup95": 0.8231439477770834,
+   "replicas": 10000
+  },
+  "V4": {
+   "AUC": 0.9597884412385644,
+   "inf99": 0.9474371591882489,
+   "sup99": 0.9708111975162743,
+   "inf95": 0.950471325322888,
+   "sup95": 0.9684937627304032,
+   "replicas": 10000
+  },
+  "perm": {
+   "p": 0.009900990099009901,
+   "excedencias": 0,
+   "nulo_media": 0.4995013084975368,
+   "nulo_max": 0.5431936136523575,
+   "frac_media_cambiadas": 0.3797033847625882,
+   "frac_min_cambiadas": 0.37220428178447557
+  }
+ },
+ "etiquetas_sobre_N22": {
+  "N24 − N22": {
+   "estimación": 0.08965350254712712,
+   "inf": 0.07649065776449034,
+   "sup": 0.10684572474366026,
+   "nivel": 0.95,
+   "réplicas": 10000
+  },
+  "N24-d30 − N22": {
+   "estimación": 0.06420500401234885,
+   "inf": 0.05253216545658436,
+   "sup": 0.07797740151530046,
+   "nivel": 0.95,
+   "réplicas": 10000
+  }
+ },
+ "decisiones": [
+  {
+   "hipótesis": "H1",
+   "criterio": "cumple el criterio",
+   "observación": "— · asociación no explicada en el control (limitación)",
+   "resultado final": "cumple el criterio",
+   "control negativo": "ámbar"
+  },
+  {
+   "hipótesis": "H2",
+   "criterio": "cumple el criterio",
+   "observación": "— · asociación no explicada en el control (limitación)",
+   "resultado final": "cumple el criterio",
+   "control negativo": "ámbar"
+  },
+  {
+   "hipótesis": "H3",
+   "criterio": "cumple el criterio",
+   "observación": "— · asociación no explicada en el control (limitación)",
+   "resultado final": "cumple el criterio",
+   "control negativo": "ámbar"
+  },
+  {
+   "hipótesis": "H4 (descriptiva)",
+   "criterio": "cumple el criterio",
+   "observación": "— · asociación no explicada en el control (limitación)",
+   "resultado final": "cumple el criterio",
+   "control negativo": "ámbar"
+  },
+  {
+   "hipótesis": "H5",
+   "criterio": "cumple el criterio",
+   "observación": "— · asociación no explicada en el control (limitación)",
+   "resultado final": "cumple el criterio",
+   "control negativo": "ámbar"
+  }
+ ]
+}
