@@ -96,7 +96,7 @@ Es igual al 06b, excepto en cinco puntos:
 3. **Grupos de evaluación con información anterior al 24-ago-2023.** Se recalcula t0 con todas las ilícitas hasta esa fecha.
    - A: transacciones legítimas del 1-jul al 23-ago con fecha < t0.
    - B: emisores sin participación ilícita hasta el 23-ago, con transacciones del 1-jul al 23-ago.
-4. **Mínimo de observaciones.** Si la evaluación tiene menos de 30 emisores A, H5 es no evaluable. En junio había más de 150.
+4. **Mínimo de observaciones.** H5 es no evaluable si la evaluación tiene menos de 30 emisores A, o si falta alguna de las dos clases (A o B) en entrenamiento o en evaluación. Se reporta el motivo concreto. En junio había más de 150 emisores A.
 5. **Seguimiento distinto.** Los períodos de seguimiento de entrenamiento y evaluación son distintos. Algunos emisores B de entrenamiento serán A más adelante, y algunos B de evaluación podrían lavar después del 23-ago. Se reporta cuántos B de entrenamiento pasan a A antes del 24-ago, sin reclasificarlos.
 
 **Igual que en el 06b:**
@@ -141,7 +141,7 @@ No se ajusta nada con julio y agosto.
   - regla de parada de la sección 4;
   - diseño de H5 de la sección 6.
 - **Prueba previa.** Antes de usar los datos reales, se prueba con datos reducidos. La prueba debe recorrer todas las celdas y producir la tabla de decisiones.
-- **Registro.** Se anotan semillas, columnas, configuraciones, versiones de paquetes y el commit efectivamente ejecutado.
+- **Registro.** Se anotan semillas, columnas, configuraciones, versiones de paquetes y el commit efectivamente ejecutado. Con los datos reales, el cuaderno se detiene si `src`, el propio cuaderno 07 o `requirements.txt` difieren de la versión etiquetada `protocolo-07`; el único archivo que puede cambiar después de la etiqueta es este protocolo, para registrar el commit.
 - **Commit registrado antes de ejecutar:** `046be08` (etiqueta `protocolo-07`). Esta línea es el único cambio posterior a la etiqueta.
 
 ## 10. Hallazgo de la auditoría que no se incorpora
