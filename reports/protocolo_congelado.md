@@ -142,7 +142,7 @@ No se ajusta nada con julio y agosto.
   - diseño de H5 de la sección 6.
 - **Prueba previa.** Antes de usar los datos reales, se prueba con datos reducidos. La prueba debe recorrer todas las celdas y producir la tabla de decisiones.
 - **Registro.** Se anotan semillas, columnas, configuraciones, versiones de paquetes y el commit efectivamente ejecutado. Con los datos reales, el cuaderno se detiene si `src`, el propio cuaderno 07 o `requirements.txt` difieren de la versión etiquetada `protocolo-07`; el único archivo que puede cambiar después de la etiqueta es este protocolo, para registrar el commit.
-- **Commit registrado antes de ejecutar:** `046be08` (etiqueta `protocolo-07`). Esta línea es el único cambio posterior a la etiqueta.
+- **Commit registrado antes de ejecutar:** `2c3a2ba` (etiqueta `protocolo-07`), tras la verificación del código. Esta línea es el único cambio posterior a la etiqueta. La etiqueta no llegó a crearse sobre `046be08`.
 
 ## 10. Hallazgo de la auditoría que no se incorpora
 
