@@ -6,3 +6,7 @@ __pycache__/
 .ipynb_checkpoints/
 .venv/
 models/
+
+# registros de corridas y configuración del editor
+*.log
+.vscode/
