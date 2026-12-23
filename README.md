@@ -24,6 +24,8 @@
 
 **Language.** Notebooks and detailed notes are in Spanish. Start with this README, `reports/protocolo_congelado.md` (the fixed protocol) and `notebooks/07_confirmatoria.ipynb` (conclusions at the end).
 
+**License.** Code under the MIT License (see `LICENSE`). The SAML-D data is not included; download it from Kaggle under its own terms and cite Oztas et al. (2023).
+
 ---
 
 
