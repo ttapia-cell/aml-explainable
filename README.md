@@ -1,8 +1,35 @@
 # Detección explicable de lavado de activos
 
+## Summary (English)
+
+**What this is.** An audit of where predictive performance comes from on SAML-D, a public synthetic anti-money-laundering benchmark (Oztas et al., 2023; 9.5 million transactions, about 0.1 % illicit). It compares a simplified FATF-style risk matrix with gradient-boosted trees under a fixed daily review budget. The main contribution is the audit of the benchmark's performance sources, not a general claim that XGBoost beats risk matrices.
+
+**Design.**
+- Temporal splits: June 2023 was used as the development set.
+- Negative controls with permuted labels.
+- Paired bootstrap over blocks of days.
+- An evaluation protocol fixed in writing and tagged in git (`protocolo-07`) before July–August 2023 were used, then run once.
+
+**Results on July–August 2023 (notebook 07).** All five pre-specified hypotheses met their criteria. Intervals are 99 % paired bootstrap intervals.
+- XGBoost with 22 history features: AP 0.786, against 0.136 for logistic regression on the same features.
+- Allowing feature interactions matters under the configurations tested. An additive model reaches AP 0.521; a depth-2 model keeps 96 % of the full model's AP.
+- Label-free account-activity history outperforms a reconstruction of a published feature set (AP 0.410), and the same set with 30-day-delayed label history (AP 0.627).
+- Risk matrices with similar AP detect different typologies. This criterion is descriptive and was met exactly at its minimum of three typologies.
+- Legitimate activity of senders before their first observed illicit involvement is distinguishable from matched senders without it, with explicit volume and age features removed: AUC 0.801 [0.770; 0.831], within-cell permutation p = 0.0099.
+
+**Limitations.**
+- The negative control is amber: a small, unexplained association with permuted labels.
+- July–August had been explored earlier, so this is an additional temporal validation, not an independent confirmation.
+- Results hold within one realization of the simulator only.
+
+**Language.** Notebooks and detailed notes are in Spanish. Start with this README, `reports/protocolo_congelado.md` (the fixed protocol) and `notebooks/07_confirmatoria.ipynb` (conclusions at the end).
+
+---
+
+
 **Problema de negocio.** Los sistemas de monitoreo transaccional basados en reglas generan muchísimas alertas, y la gran mayoría son falsos positivos. Los equipos de cumplimiento gastan su capacidad revisando casos que no son lavado, mientras los patrones complejos pasan sin detectar.
 
-**Qué hace este proyecto.** Compara una matriz de riesgo simplificada, inspirada en el enfoque basado en riesgos del GAFI, contra XGBoost para priorizar alertas con un presupuesto fijo de revisión. Además audita de dónde sale el desempeño en SAML-D: historial de cuentas, interacciones y la actividad de las cuentas antes de lavar (cuadernos 04 a 06b). La contribución principal es la **auditoría de las fuentes de desempeño de un benchmark sintético**, no una superioridad general de XGBoost sobre las matrices de riesgo. La explicación con SHAP queda para después del cuaderno 07.
+**Qué hace este proyecto.** Compara una matriz de riesgo simplificada, inspirada en el enfoque basado en riesgos del GAFI, contra XGBoost para priorizar alertas con un presupuesto fijo de revisión. Además audita de dónde sale el desempeño en SAML-D: historial de cuentas, interacciones y la actividad de las cuentas antes de lavar (cuadernos 04 a 06b). La contribución principal es la **auditoría de las fuentes de desempeño de un benchmark sintético**, no una superioridad general de XGBoost sobre las matrices de riesgo. La explicación con SHAP queda para una etapa posterior.
 
 **Pregunta central.** Con un presupuesto fijo de alertas que el equipo puede revisar al día, ¿cuánto lavado adicional se captura con un modelo frente a una matriz de factores, y de dónde viene esa diferencia?
 
